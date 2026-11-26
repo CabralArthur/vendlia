@@ -14,6 +14,7 @@ import {
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
 import { sql } from "drizzle-orm";
+import type { AgentSettings } from "@/lib/agents";
 
 const id = () => text("id").primaryKey().default(sql`gen_random_uuid()::text`);
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -35,6 +36,8 @@ export type OrgSettings = {
   /** Short "just a moment" reply to hot leads when nobody answers within N minutes. */
   holdingReply: boolean;
   holdingReplyAfterMinutes: number;
+  /** Daily sales agents; merged with defaults by agentSettings(). */
+  agents?: Partial<AgentSettings>;
 };
 
 export const organizations = pgTable("organizations", {
@@ -417,7 +420,7 @@ export const messages = pgTable(
     conversationId: text("conversation_id").notNull().references(() => conversations.id, { onDelete: "cascade" }),
     direction: text("direction", { enum: ["in", "out"] }).notNull(),
     author: text("author", { enum: ["lead", "ai", "human", "system"] }).notNull(),
-    kind: text("kind", { enum: ["outreach", "followup", "reply", "inbound", "holding"] }).notNull().default("reply"),
+    kind: text("kind", { enum: ["outreach", "followup", "reply", "inbound", "holding", "recovery"] }).notNull().default("reply"),
     body: text("body").notNull(),
     providerMessageId: text("provider_message_id"),
     status: text("status", { enum: ["queued", "sent", "delivered", "read", "failed", "received", "canceled"] })
@@ -638,4 +641,40 @@ export const siteAssets = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("site_assets_org").on(t.orgId, t.createdAt)],
+);
+
+/** One execution of a sales agent (scheduled, event-driven or manual). */
+export const agentRuns = pgTable(
+  "agent_runs",
+  {
+    id: id(),
+    orgId: orgId(),
+    agent: text("agent", { enum: ["researcher", "filter", "outreach", "negotiator", "closer"] }).notNull(),
+    trigger: text("trigger", { enum: ["schedule", "event", "manual"] }).notNull(),
+    status: text("status", { enum: ["running", "done", "failed"] }).notNull(),
+    summary: text("summary"),
+    stats: jsonb("stats").$type<Record<string, number>>().notNull().default({}),
+    error: text("error"),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (t) => [index("agent_runs_org_agent").on(t.orgId, t.agent, t.startedAt)],
+);
+
+/** Individual things an agent did, shown in the activity feed. */
+export const agentActions = pgTable(
+  "agent_actions",
+  {
+    id: id(),
+    orgId: orgId(),
+    runId: text("run_id").references(() => agentRuns.id, { onDelete: "cascade" }),
+    agent: text("agent", { enum: ["researcher", "filter", "outreach", "negotiator", "closer"] }).notNull(),
+    type: text("type").notNull(),
+    message: text("message").notNull(),
+    leadId: text("lead_id").references(() => leads.id, { onDelete: "set null" }),
+    conversationId: text("conversation_id").references(() => conversations.id, { onDelete: "set null" }),
+    data: jsonb("data"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("agent_actions_org_created").on(t.orgId, t.createdAt)],
 );
