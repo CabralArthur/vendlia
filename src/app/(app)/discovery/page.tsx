@@ -93,7 +93,7 @@ export default async function DiscoveryPage({ searchParams }: { searchParams: Pr
                 <li key={i} className="flex flex-wrap items-start gap-x-4 gap-y-2 py-4">
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-semibold">
-                      {segmentById(it.segment).label} <span className="muted font-normal">em</span> {it.neighborhood ? `${it.neighborhood}, ` : ""}{it.city}/{it.state}
+                      {segmentById(it.segment).label} <span className="muted font-normal">em</span> {it.neighborhood ? `${it.neighborhood}, ` : ""}{(it.country ?? "BR") === "BR" ? `${it.city}/${it.state}` : `${it.city}, ${MARKETS[it.country].name}`}
                     </div>
                     <p className="muted mt-0.5 text-[0.8125rem]">{it.reason}</p>
                     {it.pitch && <p className="mt-1 text-[0.8125rem]"><span className="subtle">Abordagem:</span> {it.pitch}</p>}
@@ -101,7 +101,8 @@ export default async function DiscoveryPage({ searchParams }: { searchParams: Pr
                   <form action={startDiscovery}>
                     <input type="hidden" name="segment" value={it.segment} />
                     <input type="hidden" name="city" value={it.city} />
-                    <input type="hidden" name="state" value={it.state} />
+                    <input type="hidden" name="country" value={it.country ?? "BR"} />
+                    {it.state && <input type="hidden" name="state" value={it.state} />}
                     {it.neighborhood && <input type="hidden" name="neighborhood" value={it.neighborhood} />}
                     <input type="hidden" name="source" value={hasGoogle ? "google_places" : "osm"} />
                     <input type="hidden" name="limit" value={String(DEFAULT_LIMIT)} />

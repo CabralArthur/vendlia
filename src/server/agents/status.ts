@@ -2,6 +2,7 @@ import { and, asc, desc, eq, gte } from "drizzle-orm";
 import { agentActions, agentRuns, businesses, db, leads, products } from "@/server/db";
 import { getOrgSettings } from "@/server/org";
 import { AGENTS, agentSettings, type AgentId } from "@/lib/agents";
+import type { Currency } from "@/lib/markets";
 
 export type AgentStatus = {
   agent: AgentId;
@@ -77,17 +78,24 @@ export async function getAgentFeed(orgId: string, limit = 50) {
     .limit(limit);
 }
 
-export async function getActiveProduct(orgId: string) {
-  const [p] = await db.select().from(products).where(and(eq(products.orgId, orgId), eq(products.active, true))).orderBy(asc(products.createdAt)).limit(1);
+/** The org's oldest active product, in `currency` when given. */
+export async function getActiveProduct(orgId: string, currency?: Currency) {
+  const [p] = await db
+    .select()
+    .from(products)
+    .where(and(eq(products.orgId, orgId), eq(products.active, true), currency ? eq(products.currency, currency) : undefined))
+    .orderBy(asc(products.createdAt))
+    .limit(1);
   return p ?? null;
 }
 
-/** Updates the org's first active product, or creates one. */
+/** Updates the org's first active product in that currency (default BRL), or creates one: one active product per currency. */
 export async function upsertProduct(
   orgId: string,
-  p: { name: string; description: string; features: string[]; setupPriceCents: number; monthlyPriceCents: number },
+  p: { name: string; description: string; features: string[]; setupPriceCents: number; monthlyPriceCents: number; currency?: Currency },
 ) {
-  const cur = await getActiveProduct(orgId);
-  if (cur) await db.update(products).set(p).where(and(eq(products.id, cur.id), eq(products.orgId, orgId)));
-  else await db.insert(products).values({ orgId, ...p });
+  const row = { ...p, currency: p.currency ?? "BRL" };
+  const cur = await getActiveProduct(orgId, row.currency);
+  if (cur) await db.update(products).set(row).where(and(eq(products.id, cur.id), eq(products.orgId, orgId)));
+  else await db.insert(products).values({ orgId, ...row });
 }

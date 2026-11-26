@@ -24,7 +24,7 @@ function openRouterStub(suggestions: unknown[]) {
 
 function makeCtx(searchesPerDay: number, region: { city: string; state: string } | null): { ctx: AgentCtx; logs: { type: string; message: string }[] } {
   const logs: { type: string; message: string }[] = [];
-  const settings = { ...defaultAgentSettings(), researcher: { ...defaultAgentSettings().researcher, on: true, searchesPerDay, region } };
+  const settings = { ...defaultAgentSettings(), researcher: { ...defaultAgentSettings().researcher, on: true, searchesPerDay, region, worldwide: false } };
   return { ctx: { orgId, runId: "r", settings, log: async (type, message) => void logs.push({ type, message }) }, logs };
 }
 

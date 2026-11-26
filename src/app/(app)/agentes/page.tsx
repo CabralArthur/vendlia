@@ -35,7 +35,7 @@ function num(name: string, label: string, v: number, min: number, max: number, h
 export default async function AgentesPage({ searchParams }: { searchParams: Promise<{ ok?: string; err?: string }> }) {
   const s = await requireSession();
   const sp = await searchParams;
-  const [org, statuses, feed, product] = await Promise.all([getOrgSettings(s.orgId), getAgentStatuses(s.orgId), getAgentFeed(s.orgId), getActiveProduct(s.orgId)]);
+  const [org, statuses, feed, product] = await Promise.all([getOrgSettings(s.orgId), getAgentStatuses(s.orgId), getAgentFeed(s.orgId), getActiveProduct(s.orgId, "BRL")]);
   const cfg = agentSettings(org);
 
   const fields: Record<AgentId, React.ReactNode> = {

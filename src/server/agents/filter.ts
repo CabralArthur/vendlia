@@ -27,6 +27,7 @@ type Candidate = {
   name: string;
   segment: string;
   city: string | null;
+  country: string;
   phoneE164: string | null;
   website: string | null;
   rating: number | null;
@@ -59,6 +60,7 @@ export async function runFilter(ctx: AgentCtx, fetchImpl?: typeof fetch): Promis
         name: businesses.name,
         segment: businesses.segment,
         city: businesses.city,
+        country: businesses.country,
         phoneE164: businesses.phoneE164,
         website: businesses.website,
         rating: businesses.rating,
@@ -128,6 +130,7 @@ export async function runFilter(ctx: AgentCtx, fetchImpl?: typeof fetch): Promis
       nome: c.name,
       segmento: c.segment,
       cidade: c.city,
+      pais: c.country,
       score: c.score,
       fatores: c.factors.map((f) => `${f.label} (${f.points})`),
       notaGoogle: c.rating,

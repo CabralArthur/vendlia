@@ -1,3 +1,5 @@
+import type { Currency, Lang } from "./markets";
+
 export function stripAccents(s: string) {
   return s.normalize("NFD").replace(/[̀-ͯ]/g, "");
 }
@@ -28,8 +30,12 @@ export function onlyDigits(s: string | null | undefined) {
   return (s ?? "").replace(/\D+/g, "");
 }
 
+export function formatMoney(cents: number, currency: Currency, lang: Lang) {
+  return new Intl.NumberFormat(lang, { style: "currency", currency }).format(cents / 100);
+}
+
 export function formatBRL(cents: number) {
-  return (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  return formatMoney(cents, "BRL", "pt-BR");
 }
 
 export function randomToken(bytes = 24) {
