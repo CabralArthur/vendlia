@@ -21,12 +21,20 @@ describe("telefone internacional", () => {
     expect(normalizePhone("(415) 555-0123", "US")).toBe("14155550123");
     expect(normalizePhone("+1 415 555 0123", "BR")).toBe("14155550123");
     expect(normalizePhone("5215512345678", "MX")).toBe("525512345678");
-    expect(normalizePhone("5581999998888", "MX")).toBe("5581999998888");
   });
   it("rejeita número inválido", () => {
     expect(normalizePhone("123", "US")).toBeNull();
     expect(normalizePhone(null, "US")).toBeNull();
     expect(normalizePhone("+52 123", "BR")).toBeNull();
+  });
+  it("sem prefixo nunca vira número estrangeiro", () => {
+    expect(normalizePhone("(11) 88888-7777", "BR")).toBeNull();
+    expect(normalizePhone("(51) 88888-7777", "BR")).toBeNull();
+    expect(normalizePhone("5581999998888", "MX")).toBeNull();
+  });
+  it("com + o código do país é definitivo", () => {
+    for (const c of ["BR", "MX", "US"] as const) expect(normalizePhone("+47 912 34 567", c)).toBeNull();
+    expect(normalizePhone("+55 81 99999-8888", "MX")).toBe("5581999998888");
   });
   it("formata e detecta celular", () => {
     expect(formatPhone("14155550123")).toBe("+1 415 555 0123");

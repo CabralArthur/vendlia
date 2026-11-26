@@ -62,8 +62,8 @@ function nationalOf(id: MarketId, digits: string): string | null {
 
 /**
  * Normalizes a phone to E.164 digits without "+" for any market.
- * "+" / "00" prefix: the dial code decides the country. Otherwise the number is national
- * for `country`; only when it is not valid there do we look for another market's dial code.
+ * "+" / "00" prefix: the dial code is final (null when unknown or invalid length). Otherwise the
+ * number is national for `country` (or already carries its own dial code) and never turns foreign.
  * BR keeps the original rules (including the default DDD).
  */
 export function normalizePhone(raw: string | null | undefined, country: MarketId, opts: { defaultArea?: string } = {}): string | null {
@@ -74,7 +74,8 @@ export function normalizePhone(raw: string | null | undefined, country: MarketId
 
   const national = (): string | null => {
     if (own.id === "BR") return normalizeBrPhone(raw, opts.defaultArea);
-    const n = nationalOf(own.id, digits);
+    // Número nacional, ou já com o código do próprio país (ex.: 521 55… no México).
+    const n = nationalOf(own.id, digits) ?? (digits.startsWith(own.dialCode) ? nationalOf(own.id, digits.slice(own.dialCode.length)) : null);
     return n ? own.dialCode + n : null;
   };
   const byDialCode = (): string | null => {
@@ -92,7 +93,8 @@ export function normalizePhone(raw: string | null | undefined, country: MarketId
     return null;
   };
 
-  return explicit ? byDialCode() ?? national() : national() ?? byDialCode();
+  // Com "+"/"00" o código do país é definitivo; sem prefixo, nunca vira número estrangeiro.
+  return explicit ? byDialCode() : national();
 }
 
 /** Whether the number can plausibly have WhatsApp (BR distinguishes mobile; others trust length). */
