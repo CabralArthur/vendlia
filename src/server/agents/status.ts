@@ -22,12 +22,18 @@ function localMidnight(now: Date) {
 export async function getAgentStatuses(orgId: string, now = new Date()): Promise<AgentStatus[]> {
   const settings = agentSettings(await getOrgSettings(orgId));
   const dayStart = localMidnight(now);
-  const [runs, actions] = await Promise.all([
+  const ids = Object.keys(AGENTS) as AgentId[];
+  const [runs, lastActions] = await Promise.all([
     db.select().from(agentRuns).where(and(eq(agentRuns.orgId, orgId), gte(agentRuns.startedAt, new Date(dayStart.getTime() - 7 * 86400_000)))).orderBy(desc(agentRuns.startedAt)),
-    db.select({ agent: agentActions.agent, message: agentActions.message }).from(agentActions).where(eq(agentActions.orgId, orgId)).orderBy(desc(agentActions.createdAt)).limit(200),
+    Promise.all(
+      ids.map(async (agent) => {
+        const [a] = await db.select({ message: agentActions.message }).from(agentActions).where(and(eq(agentActions.orgId, orgId), eq(agentActions.agent, agent))).orderBy(desc(agentActions.createdAt)).limit(1);
+        return [agent, a?.message ?? null] as const;
+      }),
+    ).then((r) => new Map(r)),
   ]);
 
-  return (Object.keys(AGENTS) as AgentId[]).map((agent) => {
+  return ids.map((agent) => {
     const mine = runs.filter((r) => r.agent === agent);
     const last = mine[0] ?? null;
     const on = settings.enabled && settings[agent].on;
@@ -46,7 +52,7 @@ export async function getAgentStatuses(orgId: string, now = new Date()): Promise
       state,
       lastRun: last ? { startedAt: last.startedAt, finishedAt: last.finishedAt, summary: last.summary, error: last.error } : null,
       today,
-      lastAction: actions.find((a) => a.agent === agent)?.message ?? null,
+      lastAction: lastActions.get(agent) ?? null,
     };
   });
 }
