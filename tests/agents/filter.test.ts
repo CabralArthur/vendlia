@@ -6,6 +6,7 @@ import { defaultAgentSettings } from "@/lib/agents";
 import { resetEnvCache } from "@/server/env";
 import { QUEUES, queue } from "@/server/queue";
 import { runFilter } from "@/server/agents/filter";
+import { getSiteGen, setSiteGen } from "@/server/sites/progress";
 import type { AgentCtx } from "@/server/agents/runtime";
 import { resetDb } from "./../helpers";
 
@@ -93,5 +94,38 @@ describe("runFilter", () => {
     expect(out.stats.sites).toBe(0);
     expect((await stageOf(A)).stage).toBe("qualified");
     expect(await siteJobs()).toHaveLength(0);
+  });
+
+  it("marca o site como na fila e não enfileira de novo na execução seguinte", async () => {
+    const { ctx } = makeCtx(50, 20);
+    await runFilter(ctx);
+    expect((await getSiteGen(A))?.status).toBe("queued");
+    expect(await siteJobs()).toHaveLength(1);
+    const again = await runFilter(ctx);
+    expect(again.stats.sites).toBe(0);
+    expect(await siteJobs()).toHaveLength(1);
+  });
+
+  it("pula lead cujo site o operador já pediu", async () => {
+    await setSiteGen(A, { status: "running", step: "" });
+    const { ctx } = makeCtx(50, 20);
+    const out = await runFilter(ctx);
+    expect(out.stats.sites).toBe(0);
+    expect((await stageOf(A)).stage).toBe("discovered");
+    expect(await siteJobs()).toHaveLength(0);
+  });
+
+  it("nunca descarta lead que o operador qualificou, mas gera o site dele", async () => {
+    await db.update(leads).set({ stage: "qualified" }).where(eq(leads.id, B));
+    const { ctx, logs } = makeCtx(50, 20);
+    const out = await runFilter(ctx);
+    const b = await stageOf(B);
+    expect(b.stage).toBe("qualified");
+    expect(b.lostReason).toBeNull();
+    expect(logs.some((l) => l.type === "discarded" && l.leadId === B)).toBe(false);
+    expect(logs.some((l) => l.type === "site" && l.leadId === B)).toBe(true);
+    expect((await getSiteGen(B))?.status).toBe("queued");
+    expect(out.stats.sites).toBe(2);
+    expect(await siteJobs()).toHaveLength(2);
   });
 });

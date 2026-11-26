@@ -1,10 +1,11 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { businesses, db, leads } from "@/server/db";
 import { QuotaError, assertQuota } from "@/server/billing";
-import { llmJson } from "@/server/ai/llm";
+import { llmConfigured, llmJson } from "@/server/ai/llm";
 import { setStage } from "@/server/events";
 import { QUEUES, enqueue } from "@/server/queue";
+import { getSiteGen, setSiteGen } from "@/server/sites/progress";
 import { isSuppressed } from "@/server/whatsapp/service";
 import type { AgentCtx, AgentOutcome } from "./runtime";
 
@@ -34,42 +35,72 @@ type Candidate = {
   waExists: boolean | null;
 };
 
-/** Qualifies or discards the best undiscovered leads and queues demo-site generation for the ones kept. */
+/** A site for this lead is already queued or being generated (by the operator or an earlier run). */
+async function generating(leadId: string) {
+  const g = await getSiteGen(leadId);
+  return g?.status === "queued" || g?.status === "running";
+}
+
+/**
+ * Qualifies or discards the best newly discovered leads and queues demo-site generation for the ones
+ * kept, plus for leads already qualified (e.g. by the operator) that still have no site.
+ * A lead the operator qualified is never judged again.
+ */
 export async function runFilter(ctx: AgentCtx, fetchImpl?: typeof fetch): Promise<AgentOutcome> {
   const { minScore, sitesPerDay } = ctx.settings.filter;
   const { orgId } = ctx;
 
-  const rows: Candidate[] = await db
-    .select({
-      id: leads.id,
-      score: leads.score,
-      stage: leads.stage,
-      name: businesses.name,
-      segment: businesses.segment,
-      city: businesses.city,
-      phoneE164: businesses.phoneE164,
-      website: businesses.website,
-      rating: businesses.rating,
-      ratingCount: businesses.ratingCount,
-      factors: leads.scoreFactors,
-      waExists: sql<boolean | null>`(select wa_exists from contact_points cp where cp.business_id = ${businesses.id} and cp.channel = 'whatsapp' limit 1)`,
-    })
-    .from(leads)
-    .innerJoin(businesses, eq(businesses.id, leads.businessId))
-    .where(
-      and(
-        eq(leads.orgId, orgId),
-        inArray(leads.stage, ["discovered", "qualified"]),
-        sql`not exists (select 1 from websites w where w.lead_id = ${leads.id})`,
-      ),
-    )
-    .orderBy(desc(leads.score))
-    .limit(CANDIDATE_LIMIT);
+  const candidates = (stage: "discovered" | "qualified") =>
+    db
+      .select({
+        id: leads.id,
+        score: leads.score,
+        stage: leads.stage,
+        name: businesses.name,
+        segment: businesses.segment,
+        city: businesses.city,
+        phoneE164: businesses.phoneE164,
+        website: businesses.website,
+        rating: businesses.rating,
+        ratingCount: businesses.ratingCount,
+        factors: leads.scoreFactors,
+        waExists: sql<boolean | null>`(select wa_exists from contact_points cp where cp.business_id = ${businesses.id} and cp.channel = 'whatsapp' limit 1)`,
+      })
+      .from(leads)
+      .innerJoin(businesses, eq(businesses.id, leads.businessId))
+      .where(and(eq(leads.orgId, orgId), eq(leads.stage, stage), sql`not exists (select 1 from websites w where w.lead_id = ${leads.id})`))
+      .orderBy(desc(leads.score))
+      .limit(CANDIDATE_LIMIT);
+
+  const notGenerating = async (list: Candidate[]) => {
+    const out: Candidate[] = [];
+    for (const c of list) if (!(await generating(c.id))) out.push(c);
+    return out;
+  };
+  const alreadyQualified = await notGenerating(await candidates("qualified"));
+  const rows = await notGenerating(await candidates("discovered"));
 
   let qualified = 0;
   let discarded = 0;
   let sites = 0;
   let quotaHit = false;
+
+  const queueSite = async (c: Candidate): Promise<boolean> => {
+    if (sites >= sitesPerDay || quotaHit) return false;
+    try {
+      await assertQuota(orgId, "site");
+    } catch (e) {
+      if (!(e instanceof QuotaError)) throw e;
+      quotaHit = true;
+      await ctx.log("quota", e.message);
+      return false;
+    }
+    // Same as the manual action: the flag lets the lead page show progress and keeps a second run from queueing it again.
+    await setSiteGen(c.id, { status: "queued", step: "", mode: llmConfigured() ? "ai" : "template", startedAt: Date.now() });
+    await enqueue(QUEUES.sites, "generate", { orgId, leadId: c.id, mode: "ai" }, { jobId: `site-${c.id}-${Date.now()}`, attempts: 1 });
+    sites++;
+    return true;
+  };
 
   const discard = async (c: Candidate, reason: string) => {
     await db.update(leads).set({ lostReason: `Filtro: ${reason}` }).where(and(eq(leads.id, c.id), eq(leads.orgId, orgId)));
@@ -79,23 +110,16 @@ export async function runFilter(ctx: AgentCtx, fetchImpl?: typeof fetch): Promis
   };
 
   const keep = async (c: Candidate, reason: string) => {
-    if (c.stage === "discovered") await setStage(orgId, c.id, "qualified", null, c.stage);
-    let siteNote = "";
-    if (sites < sitesPerDay && !quotaHit) {
-      try {
-        await assertQuota(orgId, "site");
-        await enqueue(QUEUES.sites, "generate", { orgId, leadId: c.id, mode: "ai" }, { jobId: `site-${c.id}-${Date.now()}`, attempts: 1 });
-        sites++;
-        siteNote = " — site na fila";
-      } catch (e) {
-        if (!(e instanceof QuotaError)) throw e;
-        quotaHit = true;
-        await ctx.log("quota", e.message);
-      }
-    }
+    await setStage(orgId, c.id, "qualified", null, c.stage);
+    const siteNote = (await queueSite(c)) ? " — site na fila" : "";
     await ctx.log("qualified", `${c.name} qualificado — ${reason}${siteNote}`, { leadId: c.id });
     qualified++;
   };
+
+  // Leads already qualified only need their demo site.
+  for (const c of alreadyQualified) {
+    if (await queueSite(c)) await ctx.log("site", `Site de ${c.name} na fila`, { leadId: c.id });
+  }
 
   // Deterministic pre-filter: only reachable leads go to the AI.
   const reachable: Candidate[] = [];
