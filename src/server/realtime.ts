@@ -1,11 +1,13 @@
 import { redis } from "./redis";
+import type { AgentId } from "@/lib/agents";
 
 export type RealtimeEvent =
   | { type: "message"; conversationId: string }
   | { type: "conversation"; conversationId: string }
   | { type: "notification"; title: string; body: string; link?: string; priority: "normal" | "high" }
   | { type: "lead"; leadId: string }
-  | { type: "instance"; instanceId: string };
+  | { type: "instance"; instanceId: string }
+  | { type: "agent"; agent: AgentId; status: "running" | "done" | "failed" | "action" };
 
 export const channelFor = (orgId: string) => `vendlia:org:${orgId}`;
 

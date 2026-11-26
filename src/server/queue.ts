@@ -7,6 +7,7 @@ export const QUEUES = {
   outbound: "whatsapp-outbound",
   inbound: "whatsapp-inbound",
   maintenance: "maintenance",
+  agents: "agents",
 } as const;
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
 

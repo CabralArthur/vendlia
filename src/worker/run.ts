@@ -5,6 +5,8 @@ import { QUEUES, queue, enqueue } from "../server/queue";
 import { db, messages } from "../server/db";
 import { runDiscovery, purgeExpiredSourceData } from "../server/discovery/run";
 import { generateLogoForSite, generateSiteForLead } from "../server/sites/service";
+import { AGENT_RUNNERS, AGENT_SCHEDULES, AGENT_TZ, fanOut } from "../server/agents/schedule";
+import { runAgent } from "../server/agents/runtime";
 import { expireTrials } from "../server/billing";
 import { processProviderEvent, queueDueFollowUps, sendQueuedMessage, syncInstances } from "../server/whatsapp/service";
 
@@ -70,6 +72,19 @@ export async function startWorkers(where: "worker" | "web") {
         return;
     }
   });
+  make(QUEUES.agents, 2, async (job) => {
+    switch (job.name) {
+      case "tick":
+        return { queued: await fanOut(job.data.agent) };
+      case "run": {
+        const runner = AGENT_RUNNERS[job.data.agent as keyof typeof AGENT_RUNNERS];
+        if (!runner) return { status: "skipped", reason: "Agente ainda não disponível" };
+        return runAgent(job.data.orgId, job.data.agent, job.data.trigger, runner);
+      }
+      default:
+        throw new Error(`Tarefa de agente desconhecida: ${job.name}`);
+    }
+  });
   await schedule();
   // Inside the web server, close workers gracefully on deploy (the standalone worker handles its own signals).
   if (where === "web") process.once("SIGTERM", () => void stopWorkers());
@@ -86,6 +101,10 @@ async function schedule() {
   await q.upsertJobScheduler("expire-trials", { every: 60 * 60_000 }, { name: "expire-trials", opts });
   await q.removeJobScheduler("billing").catch(() => {}); // removed feature (older deploys)
   await q.upsertJobScheduler("purge-sources", { pattern: "30 6 * * *" }, { name: "purge-sources", opts });
+  const aq = queue(QUEUES.agents);
+  for (const id of Object.keys(AGENT_SCHEDULES) as (keyof typeof AGENT_SCHEDULES)[]) {
+    await aq.upsertJobScheduler(`agent-${id}`, { pattern: AGENT_SCHEDULES[id], tz: AGENT_TZ }, { name: "tick", data: { agent: id }, opts });
+  }
   await redis().set("vendlia:worker:heartbeat", Date.now().toString(), "EX", 180);
 }
 
