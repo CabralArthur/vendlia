@@ -611,6 +611,8 @@ async function handleUpsert(inst: typeof whatsappInstances.$inferSelect, d: Upse
   if (c.intent === "purchase_intent" && agents.enabled && agents.closer.on && state === "AI_ACTIVE") {
     if (effectiveLeadId) await advanceStage(orgId, effectiveLeadId, "negotiation");
     await enqueue(QUEUES.agents, "close", { orgId, conversationId: conv.id, reason: "Cliente quer fechar" }, { jobId: `close-${msg.id}` });
+    // Same promise of a quick human answer as the handoff below.
+    if (settings.holdingReply) await queueHoldingReply(orgId, conv.id, c.intent, settings).catch((e) => console.warn("[espera] falhou", e?.message));
     return;
   }
   if (shouldNegotiate(agents, state, c.intent, effectiveLeadId)) {

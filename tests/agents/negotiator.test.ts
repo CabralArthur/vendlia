@@ -369,3 +369,20 @@ describe("Negociador desligado", () => {
     expect(holding).toHaveLength(1);
   });
 });
+
+describe("Fechamento ligado", () => {
+  beforeEach(async () => {
+    await setup(true);
+    const [o] = await db.select().from(organizations).where(eq(organizations.id, orgId));
+    const agents = { ...o!.settings.agents!, closer: { on: true } };
+    await db.update(organizations).set({ settings: { ...o!.settings, agents } }).where(eq(organizations.id, orgId));
+  });
+
+  it("cliente quer fechar: vai para o Fechamento e recebe a mensagem de espera", async () => {
+    const m = await deliver("quero fechar");
+    expect(await job(`close-${m.id}`)).toBeDefined();
+    const holding = await db.select().from(messages).where(and(eq(messages.orgId, orgId), eq(messages.kind, "holding")));
+    expect(holding).toHaveLength(1);
+    expect(holding[0]!.status).toBe("queued");
+  });
+});
