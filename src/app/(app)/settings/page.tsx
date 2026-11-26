@@ -8,7 +8,7 @@ import { Submit } from "@/components/submit";
 import { getOrgSettings } from "@/server/org";
 import { env } from "@/server/env";
 import { llmConfigured, llmProvider, llmSiteModel, monthSpendUsd } from "@/server/ai/llm";
-import { isOwnerEmail } from "@/server/billing";
+import { isOwnerEmail } from "@/server/owner";
 import { effectiveDailyLimit } from "@/server/whatsapp/limits";
 import { isDemoInstance } from "@/lib/demo";
 import { formatBrPhone } from "@/lib/phone";

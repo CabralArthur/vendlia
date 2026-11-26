@@ -13,7 +13,7 @@ import { env } from "@/server/env";
 import { aiSiteAction, requestLogoAction, saveLogoAction, publishAction, rollbackAction, saveSiteAction, setDomainAction, unpublishAction, useTemplateAction } from "../../_actions/sites";
 import { getSiteGen } from "@/server/sites/progress";
 import { llmConfigured } from "@/server/ai/llm";
-import { isOwnerEmail } from "@/server/billing";
+import { isOwnerEmail } from "@/server/owner";
 import { SiteGenStatus } from "@/components/site-gen-status";
 import { fontHrefs } from "@/sites/font-pairings";
 import { ExternalLink, Sparkles, PenTool } from "lucide-react";
