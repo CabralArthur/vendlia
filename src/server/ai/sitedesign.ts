@@ -1,7 +1,7 @@
 import sanitizeHtml from "sanitize-html";
 import type { SiteAi } from "../db/schema";
 import { segmentById } from "../discovery/segments";
-import { formatBrPhone, isBrMobile } from "@/lib/phone";
+import { formatPhone, isLikelyMobile } from "@/lib/phone";
 import { llmSiteModel, llmText } from "./llm";
 import { PAIRINGS, pairingById, pairingCatalogText } from "@/sites/font-pairings";
 import { generateSiteImage, imagesAvailable } from "./images";
@@ -89,8 +89,8 @@ function factsPayload(b: BusinessFacts, extra: { whatsapp?: string; servicesAreS
     cidade: b.city ?? null,
     uf: b.state ?? null,
     horario: b.openingHours ?? null,
-    whatsapp: extra.whatsapp ? formatBrPhone(extra.whatsapp) : null,
-    telefone: !extra.whatsapp && b.phoneE164 ? formatBrPhone(b.phoneE164) : null,
+    whatsapp: extra.whatsapp ? formatPhone(extra.whatsapp) : null,
+    telefone: !extra.whatsapp && b.phoneE164 ? formatPhone(b.phoneE164) : null,
     instagram: b.instagram ? `@${b.instagram}` : null,
     email: b.email ?? null,
     descricao: b.description ?? null,
@@ -269,7 +269,7 @@ export async function designSite(
   // returns { ai } on success or { error } with a human-readable reason
   fetchImpl?: typeof fetch,
 ): Promise<{ ai?: SiteAi; error?: string }> {
-  const whatsapp = b.phoneE164 && isBrMobile(b.phoneE164) ? b.phoneE164 : undefined;
+  const whatsapp = b.phoneE164 && isLikelyMobile(b.phoneE164) ? b.phoneE164 : undefined;
   const real = opts.realPhotos ?? [];
   const facts = factsPayload(b, { whatsapp, services: opts.services, servicesAreSuggestions: opts.servicesAreSuggestions, photos: opts.photos ?? [], realPhotos: real });
   const model = llmSiteModel();

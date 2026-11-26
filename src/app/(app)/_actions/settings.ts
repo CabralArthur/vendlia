@@ -9,7 +9,7 @@ import { env } from "@/server/env";
 import { EvolutionClient } from "@/server/whatsapp/evolution";
 import { verifyWhatsappNumbers } from "@/server/discovery/run";
 import { randomToken } from "@/lib/text";
-import { normalizeBrPhone } from "@/lib/phone";
+import { normalizePhone } from "@/lib/phone";
 import { audit } from "@/server/events";
 import { llmProvider, llmSiteModel, llmText } from "@/server/ai/llm";
 
@@ -31,7 +31,7 @@ export async function saveOrgSettings(fd: FormData) {
       businessHoursStart: z.coerce.number().min(6).max(20).parse(str(fd, "businessHoursStart") || 9),
       businessHoursEnd: z.coerce.number().min(8).max(22).parse(str(fd, "businessHoursEnd") || 18),
       classifierConfidenceThreshold: z.coerce.number().min(0.3).max(0.99).parse(str(fd, "threshold") || 0.7),
-      operatorWhatsapp: op ? normalizeBrPhone(op) ?? undefined : undefined,
+      operatorWhatsapp: op ? normalizePhone(op, "BR") ?? undefined : undefined,
       holdingReply: fd.get("holdingReply") === "on",
       holdingReplyAfterMinutes: z.coerce.number().min(0).max(120).parse(str(fd, "holdingReplyAfterMinutes") || 5),
     };

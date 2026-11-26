@@ -1,10 +1,13 @@
 import { z } from "zod";
 import { env } from "../env";
+import type { MarketId } from "@/lib/markets";
 import { segmentById, UF_NAME, type SegmentId } from "./segments";
 
 export type Candidate = {
   source: "osm" | "google_places" | "csv" | "manual";
   externalId: string;
+  /** Mercado do negócio (ISO-2); padrão BR. */
+  country?: MarketId;
   license: string;
   restrictions?: string;
   expiresAt?: Date;

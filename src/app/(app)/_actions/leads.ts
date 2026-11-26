@@ -14,7 +14,8 @@ import { llmConfigured } from "@/server/ai/llm";
 import { suggestSearches } from "@/server/ai/prospect";
 import { startDiscoveryRun } from "@/server/discovery/start";
 import { queueOutreach } from "@/server/whatsapp/service";
-import { normalizeBrPhone } from "@/lib/phone";
+import { normalizePhone } from "@/lib/phone";
+import { marketOf } from "@/lib/markets";
 import { normalizeName, onlyDigits } from "@/lib/text";
 import { UF_DDD, type SegmentId } from "@/server/discovery/segments";
 import { env } from "@/server/env";
@@ -82,7 +83,7 @@ export async function updateBusiness(fd: FormData) {
     if (!l) throw new Error("Lead não encontrado");
     const [b] = await db.select().from(businesses).where(eq(businesses.id, l.businessId));
     const state = str(fd, "state").toUpperCase() || null;
-    const phoneE164 = normalizeBrPhone(str(fd, "phone"), state ? UF_DDD[state] : undefined);
+    const phoneE164 = normalizePhone(str(fd, "phone"), marketOf(b!.country).id, { defaultArea: state ? UF_DDD[state] : undefined });
     if (str(fd, "phone") && !phoneE164) throw new Error("Telefone inválido.");
     const websiteStatus = z.enum(WEBSITE_STATUSES).parse(str(fd, "websiteStatus"));
     const services = str(fd, "services").split(/\n|;/).map((x) => x.trim()).filter(Boolean).slice(0, 20);

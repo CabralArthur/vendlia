@@ -47,13 +47,7 @@ export function randomGapSeconds(min = 60, max = 240) {
   return Math.floor(min + Math.random() * (max - min));
 }
 
-/** BR numbers may appear with or without the 9th digit in WhatsApp JIDs. */
-export function brPhoneVariants(e164: string): string[] {
-  const v = new Set([e164]);
-  if (e164.startsWith("55") && e164.length === 13 && e164[4] === "9") v.add(e164.slice(0, 4) + e164.slice(5));
-  if (e164.startsWith("55") && e164.length === 12 && /[6-9]/.test(e164[4]!)) v.add(e164.slice(0, 4) + "9" + e164.slice(4));
-  return [...v];
-}
+export { brPhoneVariants } from "@/lib/phone";
 
 export function renderTemplate(tpl: string, vars: Record<string, string>) {
   return tpl.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k: string) => vars[k] ?? "");

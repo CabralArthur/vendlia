@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { SiteContent } from "../db/schema";
 import { segmentById } from "../discovery/segments";
-import { formatBrPhone, isBrMobile } from "@/lib/phone";
+import { formatPhone, isLikelyMobile } from "@/lib/phone";
 import { llmJson } from "./llm";
 
 export type BusinessFacts = {
@@ -92,7 +92,7 @@ export function buildRuleContent(b: BusinessFacts): SiteContent {
     pendingReview.push(`Serviços sugeridos para ${seg.label.toLowerCase()} — confirmar com o cliente`);
   }
 
-  const whatsapp = b.phoneE164 && isBrMobile(b.phoneE164) ? b.phoneE164 : undefined;
+  const whatsapp = b.phoneE164 && isLikelyMobile(b.phoneE164) ? b.phoneE164 : undefined;
   const highlights: SiteContent["highlights"] = [];
   if (whatsapp) highlights.push({ title: "Atendimento pelo WhatsApp", description: "Tire dúvidas e agende com um toque." });
   if (place) highlights.push({ title: "Fácil de encontrar", description: `Estamos em ${place}.` });
@@ -102,7 +102,7 @@ export function buildRuleContent(b: BusinessFacts): SiteContent {
   const faq: SiteContent["faq"] = [];
   if (b.address) faq.push({ question: "Onde fica?", answer: [b.address, place].filter(Boolean).join(" — ") });
   if (b.openingHours) faq.push({ question: "Qual o horário de atendimento?", answer: b.openingHours });
-  if (whatsapp) faq.push({ question: "Como entro em contato?", answer: `Pelo WhatsApp ${formatBrPhone(whatsapp)}.` });
+  if (whatsapp) faq.push({ question: "Como entro em contato?", answer: `Pelo WhatsApp ${formatPhone(whatsapp)}.` });
 
   if (!b.openingHours) pendingReview.push("Horário de funcionamento");
   if (!b.address) pendingReview.push("Endereço");

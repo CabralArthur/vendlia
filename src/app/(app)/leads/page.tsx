@@ -9,7 +9,7 @@ import { Search, Radar, Sparkles, Send, X, Trash2, RotateCcw, Star, MapPin, Layo
 import { Flash } from "@/components/flash";
 import { Submit } from "@/components/submit";
 import { SEGMENTS, segmentById } from "@/server/discovery/segments";
-import { formatBrPhone, isBrMobile } from "@/lib/phone";
+import { formatPhone, isLikelyMobile } from "@/lib/phone";
 import { bulkAction } from "../_actions/leads";
 
 export const metadata = { title: "Leads" };
@@ -188,7 +188,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                 {rows.map(({ lead, b, siteId, waExists }) => {
                   const w = WEB_LABEL[b.websiteStatus]!;
                   const photo = b.photos?.[0];
-                  const mobile = !!b.phoneE164 && isBrMobile(b.phoneE164);
+                  const mobile = !!b.phoneE164 && isLikelyMobile(b.phoneE164);
                   const place = [b.neighborhood, b.city].filter(Boolean).join(", ");
                   const maps = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([b.name, b.address ?? place].filter(Boolean).join(" "))}`;
                   return (
@@ -220,7 +220,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                           <div className="muted flex gap-1.5 text-[0.8125rem] leading-snug"><MapPin size={14} className="mt-0.5 shrink-0" aria-hidden /><span className="line-clamp-2">{b.address ?? place}</span></div>
                         )}
                         <div className="text-[0.8125rem] tabular-nums">
-                          {b.phoneE164 ? (mobile ? formatBrPhone(b.phoneE164) : <span className="muted">{formatBrPhone(b.phoneE164)} (fixo)</span>) : <span className="subtle">Sem telefone</span>}
+                          {b.phoneE164 ? (mobile ? formatPhone(b.phoneE164) : <span className="muted">{formatPhone(b.phoneE164)} (fixo)</span>) : <span className="subtle">Sem telefone</span>}
                         </div>
                         <div className="mt-1 flex flex-wrap gap-1.5">
                           <Badge tone={w[1]}>{b.websiteStatus === "has_website" ? "Já tem site" : b.websiteStatus === "social_only" ? "Só redes sociais" : "Sem site"}</Badge>
@@ -265,7 +265,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                           <div className="muted truncate text-[0.8125rem]">{segmentById(b.segment).label}{b.neighborhood || b.city ? `, ${[b.neighborhood, b.city].filter(Boolean).join(", ")}` : ""}</div>
                         </td>
                         <td className="whitespace-nowrap tabular-nums">
-                          {b.phoneE164 ? (isBrMobile(b.phoneE164) ? formatBrPhone(b.phoneE164) : <span className="muted">{formatBrPhone(b.phoneE164)} (fixo)</span>) : <span className="subtle">Sem telefone</span>}
+                          {b.phoneE164 ? (isLikelyMobile(b.phoneE164) ? formatPhone(b.phoneE164) : <span className="muted">{formatPhone(b.phoneE164)} (fixo)</span>) : <span className="subtle">Sem telefone</span>}
                         </td>
                         <td><Badge tone={w[1]}>{w[0]}</Badge></td>
                         <td><ScorePill score={lead.score} /></td>

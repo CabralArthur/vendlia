@@ -10,7 +10,7 @@ import { SEGMENTS, segmentById } from "@/server/discovery/segments";
 import { outreachEligibility } from "@/server/scoring";
 import { getOrgSettings } from "@/server/org";
 import { previewUrl } from "@/server/whatsapp/service";
-import { formatBrPhone } from "@/lib/phone";
+import { formatPhone } from "@/lib/phone";
 import { addNote, discardLead, markContacted, generatePreview, sendOutreach, setContactPermission, setLeadStageAction, updateBusiness } from "../../_actions/leads";
 import { followUpNow } from "../../_actions/sites";
 import { nextStep } from "@/lib/labels";
@@ -170,7 +170,7 @@ export default async function LeadDetail({ params, searchParams }: { params: Pro
             {wa ? (
               <div className="mb-4 flex flex-wrap items-start justify-between gap-3 rounded-[var(--radius)] bg-[var(--surface-2)] px-4 py-3">
                 <div>
-                  <div className="font-semibold tabular-nums">{formatBrPhone(wa.value)}</div>
+                  <div className="font-semibold tabular-nums">{formatPhone(wa.value)}</div>
                   <div className="muted text-[0.8125rem]">
                     {wa.waExists === true ? "Tem WhatsApp" : wa.waExists === false ? "Sem WhatsApp neste número" : "WhatsApp ainda não verificado"}
                     {" · "}
@@ -241,7 +241,7 @@ export default async function LeadDetail({ params, searchParams }: { params: Pro
                 <Field label="Tipo de negócio">
                   <select className="field" name="segment" defaultValue={b.segment}>{SEGMENTS.map((sg) => <option key={sg.id} value={sg.id}>{sg.label}</option>)}</select>
                 </Field>
-                <Field label="WhatsApp ou telefone"><input className="field" name="phone" type="tel" inputMode="tel" defaultValue={b.phoneE164 ? formatBrPhone(b.phoneE164) : b.phone ?? ""} /></Field>
+                <Field label="WhatsApp ou telefone"><input className="field" name="phone" type="tel" inputMode="tel" defaultValue={b.phoneE164 ? formatPhone(b.phoneE164) : b.phone ?? ""} /></Field>
                 <Field label="Instagram" optional><input className="field" name="instagram" defaultValue={b.instagram ?? ""} placeholder="@perfil" /></Field>
                 <Field label="Já tem site?">
                   <select className="field" name="websiteStatus" defaultValue={b.websiteStatus}>

@@ -11,7 +11,7 @@ import { llmConfigured, llmProvider, llmSiteModel, monthSpendUsd } from "@/serve
 import { isOwnerEmail } from "@/server/owner";
 import { effectiveDailyLimit } from "@/server/whatsapp/limits";
 import { isDemoInstance } from "@/lib/demo";
-import { formatBrPhone } from "@/lib/phone";
+import { formatPhone } from "@/lib/phone";
 import { addMember, changePassword, createInstanceAction, instanceAction, saveOrgSettings, testAiAction } from "../_actions/settings";
 import { QrCode, RefreshCw, ShieldCheck, Pause, Play, Unplug, Trash2 } from "lucide-react";
 
@@ -91,7 +91,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                 <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
                   <div className="min-w-0">
                     <div className="font-semibold">{i.label}</div>
-                    <div className="muted text-[0.8125rem] tabular-nums">{i.phone ? formatBrPhone(i.phone) : "Número aparece após conectar"}</div>
+                    <div className="muted text-[0.8125rem] tabular-nums">{i.phone ? formatPhone(i.phone) : "Número aparece após conectar"}</div>
                   </div>
                   <div className="flex items-center gap-1.5">
                     {i.paused && <Badge tone="amber">Envios pausados</Badge>}
@@ -196,7 +196,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Seu WhatsApp para alertas" optional hint="Recebe no celular um aviso com o link da conversa quando um cliente demonstrar interesse. Recomendado.">
-                <input className="field" type="tel" inputMode="tel" name="operatorWhatsapp" defaultValue={st.operatorWhatsapp ? formatBrPhone(st.operatorWhatsapp) : ""} placeholder="(81) 99999-9999" disabled={!admin} />
+                <input className="field" type="tel" inputMode="tel" name="operatorWhatsapp" defaultValue={st.operatorWhatsapp ? formatPhone(st.operatorWhatsapp) : ""} placeholder="(81) 99999-9999" disabled={!admin} />
               </Field>
               {ai ? (
                 <Field label="Confiança mínima da IA" hint="Abaixo disso, a conversa vai para você.">

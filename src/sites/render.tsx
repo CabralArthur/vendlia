@@ -1,7 +1,7 @@
 import type { SiteContent, TemplateId } from "@/server/db/schema";
 import { THEMES, type Theme } from "./themes";
 import { SiteMotion } from "./motion";
-import { formatBrPhone } from "@/lib/phone";
+import { formatPhone } from "@/lib/phone";
 import { fillPlaceholders } from "@/server/ai/sitedesign";
 import { fontHrefs } from "./font-pairings";
 
@@ -383,8 +383,8 @@ export function SiteRender({ content: c, template, accent, demo, demoNote }: Pro
     hours && { k: "Horário", v: <span>{hours}</span> },
     fullAddress && { k: "Endereço", v: mapsLink ? <a href={mapsLink} target="_blank" rel="noopener">{c.contact.address}</a> : <span>{c.contact.address}</span> },
     c.contact.whatsapp
-      ? { k: "WhatsApp", v: <a href={wa} target="_blank" rel="noopener">{formatBrPhone(c.contact.whatsapp)}</a> }
-      : c.contact.phone && { k: "Telefone", v: <a href={`tel:+${c.contact.phone}`}>{formatBrPhone(c.contact.phone)}</a> },
+      ? { k: "WhatsApp", v: <a href={wa} target="_blank" rel="noopener">{formatPhone(c.contact.whatsapp)}</a> }
+      : c.contact.phone && { k: "Telefone", v: <a href={`tel:+${c.contact.phone}`}>{formatPhone(c.contact.phone)}</a> },
     !hours && c.contact.instagram && { k: "Instagram", v: <a href={`https://instagram.com/${c.contact.instagram}`} target="_blank" rel="noopener">@{c.contact.instagram}</a> },
   ].filter(Boolean) as { k: string; v: React.ReactNode }[];
 
@@ -537,8 +537,8 @@ export function SiteRender({ content: c, template, accent, demo, demoNote }: Pro
             <ul className="kv">
               {fullAddress && <li><b>Endereço</b>{mapsLink ? <a href={mapsLink} target="_blank" rel="noopener">{fullAddress}</a> : fullAddress}</li>}
               {hours && <li><b>Horário</b><span>{hours}</span></li>}
-              {c.contact.whatsapp && <li><b>WhatsApp</b><a href={wa} target="_blank" rel="noopener">{formatBrPhone(c.contact.whatsapp)}</a></li>}
-              {!c.contact.whatsapp && c.contact.phone && <li><b>Telefone</b><a href={`tel:+${c.contact.phone}`}>{formatBrPhone(c.contact.phone)}</a></li>}
+              {c.contact.whatsapp && <li><b>WhatsApp</b><a href={wa} target="_blank" rel="noopener">{formatPhone(c.contact.whatsapp)}</a></li>}
+              {!c.contact.whatsapp && c.contact.phone && <li><b>Telefone</b><a href={`tel:+${c.contact.phone}`}>{formatPhone(c.contact.phone)}</a></li>}
               {c.contact.instagram && <li><b>Instagram</b><a href={`https://instagram.com/${c.contact.instagram}`} target="_blank" rel="noopener">@{c.contact.instagram}</a></li>}
               {c.contact.email && <li><b>E-mail</b><a href={`mailto:${c.contact.email}`}>{c.contact.email}</a></li>}
             </ul>

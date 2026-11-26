@@ -1,7 +1,7 @@
 import { and, eq, or, sql } from "drizzle-orm";
 import { db, businesses, businessSources, contactPoints, leads, leadEvents, type WebsiteStatus } from "../db";
 import { normalizeName, onlyDigits } from "@/lib/text";
-import { normalizeBrPhone } from "@/lib/phone";
+import { normalizePhone } from "@/lib/phone";
 import { classifyWebsite, normalizeInstagram, type Candidate } from "./connectors";
 import { UF_DDD } from "./segments";
 import { scoreLead } from "../scoring";
@@ -24,7 +24,7 @@ export async function ingestCandidates(orgId: string, candidates: Candidate[]): 
       res.skipped++;
       continue;
     }
-    const phoneE164 = normalizeBrPhone(c.phone, c.state ? UF_DDD[c.state.toUpperCase()] : undefined);
+    const phoneE164 = normalizePhone(c.phone, c.country ?? "BR", { defaultArea: c.state ? UF_DDD[c.state.toUpperCase()] : undefined });
     const cnpj = onlyDigits(c.cnpj).length === 14 ? onlyDigits(c.cnpj) : undefined;
     const web = websiteFor(c);
 
@@ -82,6 +82,7 @@ export async function ingestCandidates(orgId: string, candidates: Candidate[]): 
             address: c.address,
             neighborhood: c.neighborhood,
             city: c.city,
+            country: c.country ?? "BR",
             state: c.state?.toUpperCase(),
             lat: c.lat,
             lng: c.lng,

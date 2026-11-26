@@ -1,5 +1,5 @@
 import type { ScoreFactor, WebsiteStatus, LeadStage } from "./db/schema";
-import { isBrMobile } from "@/lib/phone";
+import { isLikelyMobile } from "@/lib/phone";
 import { segmentById } from "./discovery/segments";
 import { STAGE_LABEL } from "@/lib/labels";
 
@@ -47,7 +47,7 @@ export function scoreLead(i: ScoreInput): { score: number; factors: ScoreFactor[
   if (seg.priority) add(`Segmento prioritário (${seg.label})`, 15);
   else add(`Segmento ${seg.label}`, 8);
 
-  if (i.phoneE164 && isBrMobile(i.phoneE164)) {
+  if (i.phoneE164 && isLikelyMobile(i.phoneE164)) {
     if (i.waExists === false) add("Celular sem WhatsApp", 2);
     else add(i.waExists ? "WhatsApp confirmado" : "Celular comercial (WhatsApp provável)", i.waExists ? 22 : 18);
   } else if (i.phoneE164) add("Apenas telefone fixo", 6);
@@ -99,7 +99,7 @@ export type EligibilityInput = {
 export function outreachEligibility(i: EligibilityInput): { eligible: boolean; reasons: string[] } {
   const reasons: string[] = [];
   if (!i.phoneE164) reasons.push("Sem telefone cadastrado");
-  else if (!isBrMobile(i.phoneE164)) reasons.push("O número é fixo (sem WhatsApp)");
+  else if (!isLikelyMobile(i.phoneE164)) reasons.push("O número é fixo (sem WhatsApp)");
   if (i.waExists === false) reasons.push("Número não possui WhatsApp");
   if (i.suppressed || i.permission === "opted_out") reasons.push("Contato pediu para não ser contatado");
   if (i.stage === "do_not_contact" || i.stage === "lost" || i.stage === "won") reasons.push(`O lead está como “${STAGE_LABEL[i.stage]}”`);

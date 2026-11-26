@@ -27,12 +27,11 @@ import { classifyMessage } from "../ai/classify";
 import { transition, automationMaySpeak } from "../handoff";
 import { shouldNegotiate } from "../agents/negotiator";
 import { agentSettings, FILTER_SUPPRESSED } from "@/lib/agents";
-import { phoneFromJid, formatBrPhone } from "@/lib/phone";
+import { phoneFromJid, formatPhone, phoneVariants } from "@/lib/phone";
 import { isDemoInstance } from "@/lib/demo";
 import { INTENT_LABEL } from "@/lib/labels";
 import { EvolutionClient, EvolutionError, extractText, resolveJid, STATUS_MAP, type EvolutionWebhook, type UpsertData } from "./evolution";
 import {
-  brPhoneVariants,
   effectiveDailyLimit,
   greeting,
   inBusinessHours,
@@ -63,7 +62,7 @@ export async function pickInstance(orgId: string) {
 }
 
 async function ensureConversation(orgId: string, instanceId: string, phoneE164: string, opts: { leadId?: string | null; contactName?: string | null; jid?: string }) {
-  const variants = brPhoneVariants(phoneE164);
+  const variants = phoneVariants(phoneE164);
   const [existing] = await db
     .select()
     .from(conversations)
@@ -97,7 +96,7 @@ export async function isSuppressed(orgId: string, phoneE164: string) {
   const r = await db
     .select({ id: suppressionList.id })
     .from(suppressionList)
-    .where(and(eq(suppressionList.orgId, orgId), inArray(suppressionList.value, brPhoneVariants(phoneE164))))
+    .where(and(eq(suppressionList.orgId, orgId), inArray(suppressionList.value, phoneVariants(phoneE164))))
     .limit(1);
   return r.length > 0;
 }
@@ -493,7 +492,7 @@ async function findLeadByPhone(orgId: string, phone: string) {
     .select({ leadId: leads.id })
     .from(businesses)
     .innerJoin(leads, eq(leads.businessId, businesses.id))
-    .where(and(eq(businesses.orgId, orgId), inArray(businesses.phoneE164, brPhoneVariants(phone))))
+    .where(and(eq(businesses.orgId, orgId), inArray(businesses.phoneE164, phoneVariants(phone))))
     .limit(1);
   return r?.leadId ?? null;
 }
@@ -599,11 +598,11 @@ async function handleUpsert(inst: typeof whatsappInstances.$inferSelect, d: Upse
   const [b] = effectiveLeadId
     ? await db.select({ name: businesses.name, city: businesses.city }).from(leads).innerJoin(businesses, eq(businesses.id, leads.businessId)).where(eq(leads.id, effectiveLeadId))
     : [];
-  const who = b ? `${b.name}${b.city ? ` · ${b.city}` : ""}` : conv.contactName ?? formatBrPhone(phone);
+  const who = b ? `${b.name}${b.city ? ` · ${b.city}` : ""}` : conv.contactName ?? formatPhone(phone);
 
   if (c.intent === "stop_request") {
     await db.insert(suppressionList).values({ orgId, value: phone, reason: "Pediu para parar (WhatsApp)" }).onConflictDoNothing();
-    await db.update(contactPoints).set({ permission: "opted_out" }).where(and(eq(contactPoints.orgId, orgId), inArray(contactPoints.value, brPhoneVariants(phone))));
+    await db.update(contactPoints).set({ permission: "opted_out" }).where(and(eq(contactPoints.orgId, orgId), inArray(contactPoints.value, phoneVariants(phone))));
     await db.update(messages).set({ status: "canceled", error: "Opt-out" }).where(and(eq(messages.conversationId, conv.id), eq(messages.status, "queued")));
     if (effectiveLeadId) await setStage(orgId, effectiveLeadId, "do_not_contact");
     await transition(orgId, conv.id, "RESOLVED", "Opt-out solicitado");

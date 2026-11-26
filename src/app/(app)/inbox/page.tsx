@@ -6,7 +6,7 @@ import { Badge, Card, Empty, StageBadge, timeAgo, CONVERSATION_LABEL, INTENT_LAB
 import { Flash } from "@/components/flash";
 import { Submit } from "@/components/submit";
 import { Composer, ScrollBottom } from "@/components/composer";
-import { formatBrPhone } from "@/lib/phone";
+import { formatPhone } from "@/lib/phone";
 import { takeOverAction, setConversationState } from "../_actions/inbox";
 import { previewUrl } from "@/server/whatsapp/service";
 import { isDemoInstance } from "@/lib/demo";
@@ -86,7 +86,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
                   <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-sm font-bold ${c.state === "HUMAN_REQUESTED" ? "bg-mint text-forest" : "bg-[var(--surface-2)] text-[var(--ink)] ring-1 ring-[var(--line)]"}`}>{(name ?? c.contactName ?? "#").slice(0, 1).toUpperCase()}</span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-sm font-semibold">{name ?? c.contactName ?? formatBrPhone(c.phoneE164)}</span>
+                      <span className="truncate text-sm font-semibold">{name ?? c.contactName ?? formatPhone(c.phoneE164)}</span>
                       <span className="muted shrink-0 text-[11px]">{timeAgo(c.lastMessageAt)}</span>
                     </div>
                     <div className="muted truncate text-xs">{last}</div>
@@ -109,8 +109,8 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
             <>
               <div className="flex items-center justify-between gap-3 border-b border-[var(--line)] px-4 py-3">
                 <div className="min-w-0">
-                  <div className="truncate font-semibold">{active.b?.name ?? active.c.contactName ?? formatBrPhone(active.c.phoneE164)}</div>
-                  <div className="muted text-xs">{formatBrPhone(active.c.phoneE164)} · via {active.inst.label}{active.assignee ? ` · com ${active.assignee}` : ""}</div>
+                  <div className="truncate font-semibold">{active.b?.name ?? active.c.contactName ?? formatPhone(active.c.phoneE164)}</div>
+                  <div className="muted text-xs">{formatPhone(active.c.phoneE164)} · via {active.inst.label}{active.assignee ? ` · com ${active.assignee}` : ""}</div>
                 </div>
                 <Badge tone={STATE[active.c.state][1]}>{STATE[active.c.state][0]}</Badge>
               </div>

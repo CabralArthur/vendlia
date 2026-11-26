@@ -5,7 +5,7 @@ import { db, leads, websites, conversations, businesses, messages, LEAD_STAGES }
 import { Badge, Card, PageHeader, Stat, STAGE_LABEL, INTENT_LABEL, timeAgo } from "@/components/ui";
 import { Flash } from "@/components/flash";
 import { getSetupProgress } from "@/server/onboarding";
-import { formatBrPhone } from "@/lib/phone";
+import { formatPhone } from "@/lib/phone";
 import { MessagesSquare, Radar } from "lucide-react";
 
 export const metadata = { title: "Visão geral" };
@@ -101,7 +101,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                   <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-mint text-[0.8125rem] font-bold text-forest">{(name ?? c.contactName ?? "?").slice(0, 1).toUpperCase()}</span>
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-semibold">
-                      {name ?? c.contactName ?? formatBrPhone(c.phoneE164)}
+                      {name ?? c.contactName ?? formatPhone(c.phoneE164)}
                       {city && <span className="font-normal text-paper/55"> em {city}</span>}
                     </div>
                     <div className="truncate text-[0.8125rem] text-paper/65">“{c.summary}”</div>
