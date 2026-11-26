@@ -621,11 +621,7 @@ async function handleUpsert(inst: typeof whatsappInstances.$inferSelect, d: Upse
     });
     if (settings.holdingReply && state !== "HUMAN_ACTIVE") await queueHoldingReply(orgId, conv.id, c.intent, settings).catch((e) => console.warn("[espera] falhou", e?.message));
     if (settings.operatorWhatsapp && state !== "HUMAN_ACTIVE") {
-      try {
-        await EvolutionClient.fromEnv().sendText(inst.name, settings.operatorWhatsapp, `Vendlia: lead quente — ${who}\n"${text.slice(0, 200)}"\n${env().APP_URL}/inbox?c=${conv.id}`);
-      } catch (err) {
-        console.warn("[alerta operador] falhou", err instanceof Error ? err.message : err);
-      }
+      await alertOperator(inst, orgId, `Vendlia: lead quente — ${who}\n"${text.slice(0, 200)}"\n${env().APP_URL}/inbox?c=${conv.id}`);
     }
     return;
   }
@@ -638,6 +634,17 @@ async function handleUpsert(inst: typeof whatsappInstances.$inferSelect, d: Upse
     c.suggestedReply
   ) {
     await queueReply(orgId, conv.id, c.suggestedReply, "ai", null);
+  }
+}
+
+/** Sends a WhatsApp alert to the operator's own number (if configured). Never throws. */
+export async function alertOperator(inst: { name: string }, orgId: string, text: string): Promise<void> {
+  const settings = await getOrgSettings(orgId);
+  if (!settings.operatorWhatsapp) return;
+  try {
+    await EvolutionClient.fromEnv().sendText(inst.name, settings.operatorWhatsapp, text);
+  } catch (err) {
+    console.warn("[alerta operador] falhou", err instanceof Error ? err.message : err);
   }
 }
 

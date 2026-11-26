@@ -7,6 +7,7 @@ import { runDiscovery, purgeExpiredSourceData } from "../server/discovery/run";
 import { generateLogoForSite, generateSiteForLead } from "../server/sites/service";
 import { AGENT_RUNNERS, AGENT_SCHEDULES, AGENT_TZ, fanOut } from "../server/agents/schedule";
 import { runAgent } from "../server/agents/runtime";
+import { runCloser } from "../server/agents/closer";
 import { expireTrials } from "../server/billing";
 import { processProviderEvent, queueDueFollowUps, sendQueuedMessage, syncInstances } from "../server/whatsapp/service";
 
@@ -81,6 +82,8 @@ export async function startWorkers(where: "worker" | "web") {
         if (!runner) return { status: "skipped", reason: "Agente ainda não disponível" };
         return runAgent(job.data.orgId, job.data.agent, job.data.trigger, runner);
       }
+      case "close":
+        return runCloser(job.data.orgId, job.data.conversationId, job.data.reason);
       default:
         throw new Error(`Tarefa de agente desconhecida: ${job.name}`);
     }
