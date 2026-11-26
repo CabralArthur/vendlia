@@ -26,12 +26,12 @@ export type AgentSettings = {
 
 export function defaultAgentSettings(): AgentSettings {
   return {
-    enabled: false,
-    researcher: { on: false, searchesPerDay: 2, region: null, worldwide: true },
-    filter: { on: false, minScore: 50, sitesPerDay: 20 },
-    outreach: { on: false, contactsPerDay: 30, recoveryAfterDays: 3, giveUpAfterDays: 10 },
-    negotiator: { on: false, maxDiscountPct: 10, maxRepliesPerDay: 8 },
-    closer: { on: false },
+    enabled: true,
+    researcher: { on: true, searchesPerDay: 2, region: null, worldwide: true },
+    filter: { on: true, minScore: 50, sitesPerDay: 20 },
+    outreach: { on: true, contactsPerDay: 30, recoveryAfterDays: 3, giveUpAfterDays: 10 },
+    negotiator: { on: true, maxDiscountPct: 10, maxRepliesPerDay: 8 },
+    closer: { on: true },
     markets: Object.fromEntries(MARKET_IDS.map((id) => [id, id !== "PT"])) as Record<MarketId, boolean>,
   };
 }

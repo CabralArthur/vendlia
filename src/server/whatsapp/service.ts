@@ -21,7 +21,9 @@ import { enqueue, QUEUES } from "../queue";
 import { redis } from "../redis";
 import { publish } from "../realtime";
 import { advanceStage, logLeadEvent, notify, setStage } from "../events";
-import { getOrgSettings } from "../org";
+import { getOrgSettings, AUTO_POLICY } from "../org";
+import { writeFirstMessage } from "../ai/firstmessage";
+import { segmentById } from "../discovery/segments";
 import { outreachEligibility } from "../scoring";
 import { classifyMessage } from "../ai/classify";
 import { transition, automationMaySpeak } from "../handoff";
@@ -29,7 +31,7 @@ import { shouldNegotiate } from "../agents/negotiator";
 import { agentSettings, FILTER_SUPPRESSED } from "@/lib/agents";
 import { phoneFromJid, formatPhone, phoneVariants } from "@/lib/phone";
 import { marketOf, type Lang } from "@/lib/markets";
-import { greetingFor, t, type MsgKey } from "@/lib/i18n";
+import { greetingFor, segmentText, t, type MsgKey } from "@/lib/i18n";
 import { isDemoInstance } from "@/lib/demo";
 import { INTENT_LABEL } from "@/lib/labels";
 import { EvolutionClient, EvolutionError, extractText, resolveJid, STATUS_MAP, type EvolutionWebhook, type UpsertData } from "./evolution";
@@ -41,7 +43,6 @@ import {
   localHourKey,
   nextBusinessOpening,
   randomGapSeconds,
-  renderTemplate,
 } from "./limits";
 
 export function previewUrl(site: { slug: string; previewToken: string }) {
@@ -115,21 +116,42 @@ function leadLocale(country: string | null | undefined): { lang: Lang; tz: strin
   return { lang: m.lang, tz: m.tz };
 }
 
-/**
- * Corpo da abordagem ou do follow-up, no idioma do lead. O texto próprio da organização vale só para
- * pt-BR (é escrito nesse idioma); os demais idiomas usam o texto padrão do idioma.
- */
-function outreachBody(kind: "outreach" | "followup", settings: OrgSettings, input: LeadMsgInput, now = new Date()) {
+/** Texto do follow-up, no idioma do lead. */
+function followUpBody(input: LeadMsgInput, now = new Date()) {
   const { lang, tz } = leadLocale(input.country);
-  const vars = {
+  return t(lang, "followUp", {
     saudacao: greetingFor(lang, localHour(now, tz)),
     empresa: input.name,
     cidade: input.city ?? t(lang, "fallbackCity"),
     link: input.link,
     operador: input.operator ?? t(lang, "fallbackOperator"),
-  };
-  if (kind === "followup") return t(lang, "followUp", vars);
-  return lang === "pt-BR" ? renderTemplate(settings.outreachTemplate, vars) : t(lang, "outreachTemplate", vars);
+  });
+}
+
+/** Primeira mensagem escrita pela IA no idioma do lead (texto padrão do idioma se a IA falhar ou não existir). */
+async function firstMessageFor(
+  orgId: string,
+  business: { country: string | null; city: string | null; name: string; segment: string; rating: number | null; ratingCount: number | null },
+  link: string,
+  operator: string | undefined,
+  fetchImpl?: typeof fetch,
+) {
+  const market = marketOf(business.country);
+  const { body } = await writeFirstMessage(
+    orgId,
+    {
+      businessName: business.name,
+      city: business.city,
+      segmentLabel: segmentText(market.lang, segmentById(business.segment).id).label,
+      country: market.id,
+      previewLink: link,
+      operatorName: operator ?? t(market.lang, "fallbackOperator"),
+      rating: business.rating,
+      reviews: business.ratingCount,
+    },
+    fetchImpl,
+  );
+  return body;
 }
 
 /** The first-contact text for a lead, as it would be sent (used by "Copiar mensagem"). */
@@ -142,8 +164,7 @@ export async function outreachText(orgId: string, leadId: string, actorName?: st
   if (!row) return null;
   const [site] = await db.select().from(websites).where(eq(websites.leadId, leadId)).orderBy(desc(websites.createdAt)).limit(1);
   if (!site) return null;
-  const settings = await getOrgSettings(orgId);
-  return outreachBody("outreach", settings, { country: row.business.country, city: row.business.city, name: row.business.name, link: previewUrl(site), operator: actorName?.split(" ")[0] });
+  return firstMessageFor(orgId, row.business, previewUrl(site), actorName?.split(" ")[0]);
 }
 
 /** Queues the first contact (or the single follow-up) for a lead, enforcing eligibility rules. */
@@ -162,7 +183,6 @@ export async function queueOutreach(orgId: string, leadId: string, actorId: stri
     .from(contactPoints)
     .where(and(eq(contactPoints.businessId, business.id), eq(contactPoints.channel, "whatsapp")))
     .limit(1);
-  const settings = await getOrgSettings(orgId);
   const phone = business.phoneE164;
   const suppressed = phone ? await isSuppressed(orgId, phone) : false;
 
@@ -180,7 +200,7 @@ export async function queueOutreach(orgId: string, leadId: string, actorId: stri
       suppressed,
       alreadyContacted: priorOut.length > 0,
       stage: lead.stage,
-      allowColdOutreach: settings.allowColdOutreach,
+      allowColdOutreach: true,
       hasPreview: !!site,
     });
     if (!el.eligible) return { ok: false, reason: el.reasons.join("; ") };
@@ -197,7 +217,11 @@ export async function queueOutreach(orgId: string, leadId: string, actorId: stri
     const [u] = await db.select({ name: users.name }).from(users).where(eq(users.id, actorId));
     if (u) operator = u.name.split(" ")[0]!;
   }
-  const body = outreachBody(kind, settings, { country: business.country, city: business.city, name: business.name, link: previewUrl(site!), operator });
+  const link = previewUrl(site!);
+  const body =
+    kind === "followup"
+      ? followUpBody({ country: business.country, city: business.city, name: business.name, link, operator })
+      : await firstMessageFor(orgId, business, link, operator);
 
   const conv = await ensureConversation(orgId, instance.id, phone!, { leadId, contactName: business.name });
   const [msg] = await db
@@ -244,7 +268,7 @@ export async function queueReply(
 const HOLDING_INTENTS = ["price_request", "purchase_intent", "negotiation", "demo_request", "initial_interest", "human_requested"];
 
 /** Text of the holding reply, in the lead's language: promises a human answer, never a price or a deadline it can't keep. */
-export function holdingText(intent: string, now: Date, settings: { businessHoursStart: number; businessHoursEnd: number }, tz?: string, lang: Lang = "pt-BR") {
+export function holdingText(intent: string, now: Date, settings: { businessHoursStart: number; businessHoursEnd: number } = AUTO_POLICY, tz?: string, lang: Lang = "pt-BR") {
   const base = HOLDING_INTENTS.includes(intent) ? t(lang, `holding.${intent}` as MsgKey) : t(lang, "holding");
   if (inBusinessHours(now, settings.businessHoursStart, settings.businessHoursEnd, tz)) return `${base} ${t(lang, "holdingNow")}`;
   const open = nextBusinessOpening(now, settings.businessHoursStart, settings.businessHoursEnd, tz);
@@ -267,19 +291,19 @@ async function leadCountry(orgId: string, conversationId: string): Promise<strin
  * Queues one short holding reply to a hot lead, sent only if no human answers within N minutes.
  * At most one per conversation every 12 hours.
  */
-export async function queueHoldingReply(orgId: string, conversationId: string, intent: string, settings: OrgSettings, now = new Date()) {
+export async function queueHoldingReply(orgId: string, conversationId: string, intent: string, now = new Date()) {
   const recent = await db
     .select({ id: messages.id })
     .from(messages)
     .where(and(eq(messages.conversationId, conversationId), eq(messages.kind, "holding"), sql`${messages.createdAt} > ${new Date(now.getTime() - 12 * 3600_000).toISOString()}`))
     .limit(1);
   if (recent.length) return null;
-  const minutes = Math.max(0, Math.min(120, settings.holdingReplyAfterMinutes ?? 5));
+  const minutes = AUTO_POLICY.holdingReplyAfterMinutes;
   const sendAt = new Date(now.getTime() + minutes * 60_000);
   const market = marketOf(await leadCountry(orgId, conversationId));
   const [msg] = await db
     .insert(messages)
-    .values({ orgId, conversationId, direction: "out", author: "ai", kind: "holding", body: holdingText(intent, sendAt, settings, market.tz, market.lang), status: "queued" })
+    .values({ orgId, conversationId, direction: "out", author: "ai", kind: "holding", body: holdingText(intent, sendAt, AUTO_POLICY, market.tz, market.lang), status: "queued" })
     .returning({ id: messages.id });
   await enqueue(QUEUES.outbound, "send", { messageId: msg!.id }, { jobId: `msg-${msg!.id}`, delay: minutes * 60_000, attempts: 6 });
   return msg!.id;
@@ -385,8 +409,7 @@ export async function sendQueuedMessage(messageId: string, opts: { client?: Evol
     if (conv.lastInboundAt && msg.kind === "followup") return cancel("Lead já respondeu");
     // A paced recovery can wait for hours: it is pointless once the lead wrote back after it was queued.
     if (msg.kind === "recovery" && conv.lastInboundAt && conv.lastInboundAt > msg.createdAt) return cancel("Lead respondeu");
-    const settings = await getOrgSettings(msg.orgId);
-    const slot = await reserveColdSlot(inst, settings, opts.now, await leadCountry(msg.orgId, conv.id));
+    const slot = await reserveColdSlot(inst, AUTO_POLICY, opts.now, await leadCountry(msg.orgId, conv.id));
     if (!slot.ok) return { status: "delay", until: slot.until, reason: slot.reason };
   }
 
@@ -658,7 +681,7 @@ async function handleUpsert(inst: typeof whatsappInstances.$inferSelect, d: Upse
     if (effectiveLeadId) await advanceStage(orgId, effectiveLeadId, "negotiation");
     await enqueue(QUEUES.agents, "close", { orgId, conversationId: conv.id, reason: "Cliente quer fechar" }, { jobId: `close-${msg.id}` });
     // Same promise of a quick human answer as the handoff below.
-    if (settings.holdingReply) await queueHoldingReply(orgId, conv.id, c.intent, settings).catch((e) => console.warn("[espera] falhou", e?.message));
+    await queueHoldingReply(orgId, conv.id, c.intent).catch((e) => console.warn("[espera] falhou", e?.message));
     return;
   }
   if (shouldNegotiate(agents, state, c.intent, effectiveLeadId)) {
@@ -688,7 +711,7 @@ async function handleUpsert(inst: typeof whatsappInstances.$inferSelect, d: Upse
       link: `/inbox?c=${conv.id}`,
       priority: c.urgency === "high" ? "high" : "normal",
     });
-    if (settings.holdingReply && state !== "HUMAN_ACTIVE") await queueHoldingReply(orgId, conv.id, c.intent, settings).catch((e) => console.warn("[espera] falhou", e?.message));
+    if (state !== "HUMAN_ACTIVE") await queueHoldingReply(orgId, conv.id, c.intent).catch((e) => console.warn("[espera] falhou", e?.message));
     if (settings.operatorWhatsapp && state !== "HUMAN_ACTIVE") {
       await alertOperator(inst, orgId, `Vendlia: lead quente — ${who}\n"${text.slice(0, 200)}"\n${env().APP_URL}/inbox?c=${conv.id}`);
     }
@@ -697,7 +720,6 @@ async function handleUpsert(inst: typeof whatsappInstances.$inferSelect, d: Upse
 
   if (
     automationMaySpeak(state) &&
-    settings.autoReplyInformational &&
     c.intent === "informational_question" &&
     c.confidence >= settings.classifierConfidenceThreshold &&
     c.suggestedReply
@@ -724,9 +746,7 @@ export async function queueDueFollowUps(now = new Date()) {
   const orgs = await db.selectDistinct({ orgId: conversations.orgId }).from(conversations);
   let queued = 0;
   for (const { orgId } of orgs) {
-    const settings = await getOrgSettings(orgId);
-    if (!settings.followUpEnabled) continue;
-    const cutoff = new Date(now.getTime() - settings.followUpAfterHours * 3600_000);
+    const cutoff = new Date(now.getTime() - AUTO_POLICY.followUpAfterHours * 3600_000);
     const rows = await db
       .select({ leadId: conversations.leadId })
       .from(messages)

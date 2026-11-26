@@ -12,7 +12,7 @@ const YESTERDAY = new Date("2026-11-25T15:00:00Z");
 
 async function setup(filterOn = true) {
   const d = defaultAgentSettings();
-  const agents = { ...d, enabled: true, filter: { ...d.filter, on: filterOn } };
+  const agents = { ...d, enabled: true, researcher: { ...d.researcher, on: false }, filter: { ...d.filter, on: filterOn } };
   const [o] = await db.insert(organizations).values({ name: "T", slug: "t", settings: { ...defaultOrgSettings(), agents } }).returning();
   orgId = o!.id;
 }

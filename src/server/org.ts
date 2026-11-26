@@ -4,6 +4,13 @@ import { db, organizations, type OrgSettings } from "./db";
 
 export const DEFAULT_OUTREACH_TEMPLATE = t("pt-BR", "outreachTemplate");
 
+/**
+ * Política de envio fixa. Horário e prazos deixaram de ser configuráveis: os valores salvos em orgs antigas
+ * (businessHours*, followUpAfterHours, holdingReplyAfterMinutes, outreachTemplate) são ignorados.
+ * Follow-up, mensagem de espera, resposta a dúvidas simples e contato inicial ficam sempre ligados.
+ */
+export const AUTO_POLICY = { businessHoursStart: 9, businessHoursEnd: 18, followUpAfterHours: 48, holdingReplyAfterMinutes: 5 } as const;
+
 export function defaultOrgSettings(): OrgSettings {
   return {
     allowColdOutreach: true,

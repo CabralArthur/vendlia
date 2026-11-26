@@ -13,10 +13,10 @@ describe("agentSettings", () => {
     expect(s.negotiator.maxDiscountPct).toBe(10);
   });
 
-  it("padrões desligados", () => {
+  it("padrões: tudo ligado", () => {
     const s = agentSettings(defaultOrgSettings());
-    expect(s.enabled).toBe(false);
-    expect(s.researcher.on).toBe(false);
+    expect(s.enabled).toBe(true);
+    for (const a of ["researcher", "filter", "outreach", "negotiator", "closer"] as const) expect(s[a].on).toBe(true);
     expect(s.researcher.region).toBeNull();
   });
 });

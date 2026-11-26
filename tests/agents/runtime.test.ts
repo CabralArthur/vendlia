@@ -12,7 +12,7 @@ import { resetDb } from "./../helpers";
 let orgId: string;
 
 async function makeOrg(enabled = true) {
-  const agents = { ...defaultAgentSettings(), enabled, filter: { ...defaultAgentSettings().filter, on: true }, researcher: { ...defaultAgentSettings().researcher, on: true } };
+  const agents = { ...defaultAgentSettings(), enabled, outreach: { ...defaultAgentSettings().outreach, on: false }, filter: { ...defaultAgentSettings().filter, on: true }, researcher: { ...defaultAgentSettings().researcher, on: true } };
   const [o] = await db
     .insert(organizations)
     .values({ name: "Agência A", slug: `ag-${Math.random().toString(36).slice(2, 8)}`, unlimited: true, settings: { ...defaultOrgSettings(), agents } })
@@ -79,6 +79,16 @@ describe("runAgent", () => {
     expect(run!.error).toBe("boom");
     const again = await runAgent(orgId, "filter", "manual", async () => ({ summary: "ok", stats: {} }));
     expect(again.status).toBe("done");
+  });
+});
+
+describe("mestre pausado (Review Focus 4)", () => {
+  it("com enabled=false nenhum agente roda, nem por evento", async () => {
+    const paused = await makeOrg(false);
+    for (const agent of ["researcher", "filter"] as const) {
+      const out = await runAgent(paused, agent, "event", async () => ({ summary: "ok", stats: {} }));
+      expect(out.status).toBe("skipped");
+    }
   });
 });
 

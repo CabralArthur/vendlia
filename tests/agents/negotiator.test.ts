@@ -405,6 +405,20 @@ describe("Negociador desligado", () => {
   });
 });
 
+describe("Mestre pausado (Review Focus 4)", () => {
+  beforeEach(async () => {
+    await setup(true);
+    const [o] = await db.select().from(organizations).where(eq(organizations.id, orgId));
+    await db.update(organizations).set({ settings: { ...o!.settings, agents: { ...o!.settings.agents!, enabled: false } } }).where(eq(organizations.id, orgId));
+  });
+
+  it("pergunta de preço não enfileira o Negociador", async () => {
+    const m = await deliver("quanto custa?");
+    expect(await job(`neg-${m.id}`)).toBeUndefined();
+    expect((await conv()).state).toBe("HUMAN_REQUESTED");
+  });
+});
+
 describe("Fechamento ligado", () => {
   beforeEach(async () => {
     await setup(true);
