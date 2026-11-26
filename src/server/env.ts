@@ -21,6 +21,11 @@ const schema = z.object({
 
   // LLM (optional — falls back to deterministic rules)
   // Optional. When empty, the provider is picked from whichever key is set (OpenRouter > Anthropic > OpenAI).
+  /** Public sign-up form. Off unless set to "true" (only to create the owner's account). */
+  ALLOW_SIGNUP: z
+    .enum(["true", "false", ""])
+    .default("false")
+    .transform((v) => v === "true"),
   /** Comma-separated e-mails of the platform owners (admin panel). */
   OWNER_EMAILS: z.string().default(""),
   /** Shown in the terms, privacy policy and footer. */

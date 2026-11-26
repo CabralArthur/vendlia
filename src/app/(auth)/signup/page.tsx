@@ -3,11 +3,22 @@ import { signupAction } from "../actions";
 import { Submit } from "@/components/submit";
 import { Flash } from "@/components/flash";
 import { Field, Logo } from "@/components/ui";
+import { env } from "@/server/env";
 
 export const metadata = { title: "Criar conta" };
 
 export default async function SignupPage({ searchParams }: { searchParams: Promise<{ ok?: string; err?: string }> }) {
   const sp = await searchParams;
+  if (!env().ALLOW_SIGNUP) {
+    return (
+      <>
+        <Logo className="mb-10 text-[1.125rem] lg:hidden" />
+        <h1 className="text-[1.75rem] font-semibold tracking-[-0.025em]">Cadastro indisponível</h1>
+        <p className="muted mt-1.5 mb-7 text-sm">Novas contas não estão abertas.</p>
+        <Link href="/login" className="btn btn-primary btn-block">Entrar</Link>
+      </>
+    );
+  }
   return (
     <>
       <Logo className="mb-10 text-[1.125rem] lg:hidden" />

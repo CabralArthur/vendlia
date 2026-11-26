@@ -3,6 +3,7 @@ import { loginAction } from "../actions";
 import { Submit } from "@/components/submit";
 import { Flash } from "@/components/flash";
 import { Field, Logo } from "@/components/ui";
+import { env } from "@/server/env";
 
 export const metadata = { title: "Entrar" };
 
@@ -19,7 +20,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <Field label="Senha"><input className="field" name="password" type="password" required autoComplete="current-password" /></Field>
         <Submit className="btn btn-primary btn-block" pendingText="Entrando…">Entrar</Submit>
       </form>
-      <p className="muted mt-8 text-center text-sm">Ainda não tem conta? <Link href="/signup" className="font-semibold text-[var(--ink)] underline underline-offset-4">Criar conta</Link></p>
+      {env().ALLOW_SIGNUP && <p className="muted mt-8 text-center text-sm">Ainda não tem conta? <Link href="/signup" className="font-semibold text-[var(--ink)] underline underline-offset-4">Criar conta</Link></p>}
     </>
   );
 }

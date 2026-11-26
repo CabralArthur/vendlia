@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createSession, destroySession, registerOwner, verifyLogin } from "@/server/auth";
 import { redis } from "@/server/redis";
+import { env } from "@/server/env";
 import { headers } from "next/headers";
 
 async function rateLimit(key: string, max: number, windowSec: number) {
@@ -32,7 +33,7 @@ const signupSchema = z.object({
 });
 
 export async function signupAction(fd: FormData) {
-  if (process.env.ALLOW_SIGNUP === "false") redirect("/login?err=" + encodeURIComponent("Cadastro desativado. Peça um convite."));
+  if (!env().ALLOW_SIGNUP) redirect("/login?err=" + encodeURIComponent("Cadastro desativado."));
   if (!(await rateLimit("signup", 5, 3600))) redirect("/signup?err=" + encodeURIComponent("Muitas tentativas."));
   const parsed = signupSchema.safeParse(Object.fromEntries(fd));
   if (!parsed.success) redirect("/signup?err=" + encodeURIComponent(parsed.error.issues[0]!.message));
