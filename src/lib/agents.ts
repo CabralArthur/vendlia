@@ -1,4 +1,5 @@
 import type { OrgSettings } from "@/server/db/schema";
+import { MARKET_IDS, type MarketId } from "@/lib/markets";
 
 export type AgentId = "researcher" | "filter" | "outreach" | "negotiator" | "closer";
 
@@ -15,21 +16,23 @@ export const FILTER_SUPPRESSED = "número na lista de supressão";
 
 export type AgentSettings = {
   enabled: boolean;
-  researcher: { on: boolean; searchesPerDay: number; region: { city: string; state: string } | null };
+  researcher: { on: boolean; searchesPerDay: number; region: { city: string; state: string } | null; worldwide: boolean };
   filter: { on: boolean; minScore: number; sitesPerDay: number };
   outreach: { on: boolean; contactsPerDay: number; recoveryAfterDays: number; giveUpAfterDays: number };
   negotiator: { on: boolean; maxDiscountPct: number; maxRepliesPerDay: number };
   closer: { on: boolean };
+  markets: Record<MarketId, boolean>;
 };
 
 export function defaultAgentSettings(): AgentSettings {
   return {
     enabled: false,
-    researcher: { on: false, searchesPerDay: 2, region: null },
+    researcher: { on: false, searchesPerDay: 2, region: null, worldwide: true },
     filter: { on: false, minScore: 50, sitesPerDay: 20 },
     outreach: { on: false, contactsPerDay: 30, recoveryAfterDays: 3, giveUpAfterDays: 10 },
     negotiator: { on: false, maxDiscountPct: 10, maxRepliesPerDay: 8 },
     closer: { on: false },
+    markets: Object.fromEntries(MARKET_IDS.map((id) => [id, id !== "PT"])) as Record<MarketId, boolean>,
   };
 }
 
@@ -43,5 +46,6 @@ export function agentSettings(s: OrgSettings): AgentSettings {
     outreach: { ...d.outreach, ...a.outreach },
     negotiator: { ...d.negotiator, ...a.negotiator },
     closer: { ...d.closer, ...a.closer },
+    markets: { ...d.markets, ...a.markets },
   };
 }

@@ -42,10 +42,11 @@ export function parseAgentSettings(fd: FormData, current: AgentSettings): AgentS
   if (giveUpAfterDays <= recoveryAfterDays) throw new Error("Desistir após (dias) precisa ser maior que Recuperar após (dias).");
   return {
     enabled: on("enabled"),
-    researcher: { on: on("researcher.on"), searchesPerDay: n("searchesPerDay", 0, 10, "Buscas por dia", c.researcher.searchesPerDay), region: city ? { city: city.slice(0, 80), state } : null },
+    researcher: { on: on("researcher.on"), searchesPerDay: n("searchesPerDay", 0, 10, "Buscas por dia", c.researcher.searchesPerDay), region: city ? { city: city.slice(0, 80), state } : null, worldwide: c.researcher.worldwide },
     filter: { on: on("filter.on"), minScore: n("minScore", 0, 100, "Nota mínima", c.filter.minScore), sitesPerDay: n("sitesPerDay", 0, 100, "Sites por dia", c.filter.sitesPerDay) },
     outreach: { on: on("outreach.on"), contactsPerDay: n("contactsPerDay", 0, 200, "Contatos por dia", c.outreach.contactsPerDay), recoveryAfterDays, giveUpAfterDays },
     negotiator: { on: on("negotiator.on"), maxDiscountPct: n("maxDiscountPct", 0, 30, "Desconto máximo", c.negotiator.maxDiscountPct), maxRepliesPerDay: n("maxRepliesPerDay", 1, 50, "Respostas por dia", c.negotiator.maxRepliesPerDay) },
     closer: { on: on("closer.on") },
+    markets: c.markets,
   };
 }

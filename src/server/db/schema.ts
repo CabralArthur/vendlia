@@ -15,6 +15,7 @@ import {
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
 import { sql } from "drizzle-orm";
 import type { AgentSettings } from "@/lib/agents";
+import type { Lang } from "@/lib/markets";
 
 const id = () => text("id").primaryKey().default(sql`gen_random_uuid()::text`);
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -106,6 +107,7 @@ export const businesses = pgTable(
   {
     id: id(),
     orgId: orgId(),
+    country: text("country").notNull().default("BR"),
     name: text("name").notNull(),
     normalizedName: text("normalized_name").notNull(),
     cnpj: text("cnpj"),
@@ -280,6 +282,8 @@ export type SiteLogo = {
 };
 
 export type SiteContent = {
+  /** Idioma do site; ausente = pt-BR. */
+  lang?: Lang;
   businessName: string;
   tagline: string;
   heroTitle: string;
@@ -504,6 +508,7 @@ export const products = pgTable("products", {
   features: jsonb("features").$type<string[]>().notNull().default([]),
   setupPriceCents: integer("setup_price_cents").notNull(),
   monthlyPriceCents: integer("monthly_price_cents").notNull(),
+  currency: text("currency").notNull().default("BRL"),
   active: boolean("active").notNull().default(true),
   createdAt: createdAt(),
 });
@@ -517,6 +522,7 @@ export const proposals = pgTable("proposals", {
   token: text("token").notNull().unique(),
   setupPriceCents: integer("setup_price_cents").notNull(),
   monthlyPriceCents: integer("monthly_price_cents").notNull(),
+  currency: text("currency").notNull().default("BRL"),
   notes: text("notes"),
   status: text("status", {
     enum: ["sent", "viewed", "accepted", "paid", "canceled", "expired"],
