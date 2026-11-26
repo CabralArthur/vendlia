@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { inBusinessHours, nextBusinessOpening, localDayKey } from "@/server/whatsapp/limits";
-import { holdingText, reserveColdSlot } from "@/server/whatsapp/service";
+import { holdingText, queueHoldingReply, reserveColdSlot } from "@/server/whatsapp/service";
+import { leadTimeZone } from "@/lib/markets";
+import { eq } from "drizzle-orm";
+import { businesses, conversations, db, leads, messages, organizations, whatsappInstances } from "@/server/db";
+import { defaultOrgSettings } from "@/server/org";
+import { ingestCandidates } from "@/server/discovery/ingest";
 import { redis } from "@/server/redis";
 import { resetDb } from "./helpers";
 
@@ -77,5 +82,47 @@ describe("limite diário de envios frios por país", () => {
     await reserveColdSlot(inst, settings, now, "MX");
     const ttl = await redis().ttl(`rl:${inst.id}:c:MX:${localDayKey(now)}`);
     expect(ttl).toBeGreaterThan(86400);
+  });
+});
+
+describe("fuso dos EUA pelo estado do lead", () => {
+  beforeEach(resetDb);
+  const inst = { id: "inst-us", hourlyLimit: 1000, dailyLimit: 1000, warmupStartedAt: new Date("2025-01-01T00:00:00Z") };
+  const settings = { businessHoursStart: 9, businessHoursEnd: 18 };
+  // Quarta 4/nov/2026 14:00Z: 09h em Nova York (EST), 06h em Los Angeles (PST).
+  const nineNy = new Date("2026-11-04T14:00:00Z");
+
+  it("estado conhecido define o fuso; sem estado fica Nova York; fora dos EUA não muda", () => {
+    expect(leadTimeZone("US", "CA")).toBe("America/Los_Angeles");
+    expect(leadTimeZone("US", "ny")).toBe("America/New_York");
+    expect(leadTimeZone("US", "TX")).toBe("America/Chicago");
+    expect(leadTimeZone("US", "CO")).toBe("America/Denver");
+    expect(leadTimeZone("US", "AZ")).toBe("America/Phoenix");
+    expect(leadTimeZone("US", "HI")).toBe("Pacific/Honolulu");
+    expect(leadTimeZone("US", null)).toBe("America/New_York");
+    expect(leadTimeZone("US", "XX")).toBe("America/New_York");
+    expect(leadTimeZone("BR", "CA")).toBe("America/Sao_Paulo");
+    expect(leadTimeZone("MX", null)).toBe("America/Mexico_City");
+  });
+
+  it("lead da Califórnia às 6h locais (9h em NY) não recebe envio frio", async () => {
+    const ca = await reserveColdSlot(inst, settings, nineNy, "US", "CA");
+    expect(ca.ok).toBe(false);
+    if (!ca.ok) expect(ca.until.toISOString()).toBe("2026-11-04T17:00:00.000Z"); // 09h em Los Angeles
+    expect((await reserveColdSlot(inst, settings, nineNy, "US", "NY")).ok).toBe(true);
+  });
+
+  it("mensagem de espera usa o fuso do estado", async () => {
+    const [o] = await db.insert(organizations).values({ name: "V", slug: "v", settings: defaultOrgSettings(), unlimited: true }).returning();
+    const [i] = await db.insert(whatsappInstances).values({ orgId: o!.id, name: "v-main", label: "P", status: "open", webhookToken: "tok-" + "u".repeat(30) }).returning();
+    await ingestCandidates(o!.id, [{ source: "osm", externalId: "node/US-CA", country: "US", state: "CA", license: "x", payload: {}, name: "LA Cuts", segment: "barbearia", phone: "+1 213 555 0123", city: "Los Angeles" }]);
+    const [b] = await db.select().from(businesses).where(eq(businesses.orgId, o!.id));
+    expect(b!.state).toBe("CA");
+    const [l] = await db.select().from(leads).where(eq(leads.businessId, b!.id));
+    const [c] = await db.insert(conversations).values({ orgId: o!.id, instanceId: i!.id, remoteJid: "12135550123@s.whatsapp.net", phoneE164: "12135550123", leadId: l!.id }).returning();
+    // 14:00Z + 5 min de espera: 09h05 em Nova York (aberto), 06h05 em Los Angeles (fechado).
+    const id = await queueHoldingReply(o!.id, c!.id, "price_request", nineNy);
+    const [m] = await db.select().from(messages).where(eq(messages.id, id!));
+    expect(m!.body).toMatch(/first thing in the morning, okay\?$/);
   });
 });

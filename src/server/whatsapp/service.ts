@@ -30,7 +30,7 @@ import { transition, automationMaySpeak } from "../handoff";
 import { shouldNegotiate } from "../agents/negotiator";
 import { agentSettings, FILTER_SUPPRESSED } from "@/lib/agents";
 import { phoneFromJid, formatPhone, phoneVariants } from "@/lib/phone";
-import { marketOf, type Lang } from "@/lib/markets";
+import { leadTimeZone, marketOf, type Lang } from "@/lib/markets";
 import { greetingFor, segmentText, t, type MsgKey } from "@/lib/i18n";
 import { isDemoInstance } from "@/lib/demo";
 import { INTENT_LABEL } from "@/lib/labels";
@@ -295,15 +295,15 @@ export function holdingText(intent: string, now: Date, settings: { businessHours
   return `${base} ${t(lang, sameOrNextDay ? "holdingNextDay" : "holdingMonday")}`;
 }
 
-/** Country of the business behind a conversation's lead (BR when there is none). */
-async function leadCountry(orgId: string, conversationId: string): Promise<string> {
+/** Country and state of the business behind a conversation's lead (BR when there is none). */
+async function leadPlace(orgId: string, conversationId: string): Promise<{ country: string; state: string | null }> {
   const [row] = await db
-    .select({ country: businesses.country })
+    .select({ country: businesses.country, state: businesses.state })
     .from(conversations)
     .innerJoin(leads, eq(leads.id, conversations.leadId))
     .innerJoin(businesses, eq(businesses.id, leads.businessId))
     .where(and(eq(conversations.id, conversationId), eq(conversations.orgId, orgId)));
-  return row?.country ?? "BR";
+  return { country: row?.country ?? "BR", state: row?.state ?? null };
 }
 
 /**
@@ -319,10 +319,12 @@ export async function queueHoldingReply(orgId: string, conversationId: string, i
   if (recent.length) return null;
   const minutes = AUTO_POLICY.holdingReplyAfterMinutes;
   const sendAt = new Date(now.getTime() + minutes * 60_000);
-  const market = marketOf(await leadCountry(orgId, conversationId));
+  const place = await leadPlace(orgId, conversationId);
+  const market = marketOf(place.country);
+  const tz = leadTimeZone(place.country, place.state);
   const [msg] = await db
     .insert(messages)
-    .values({ orgId, conversationId, direction: "out", author: "ai", kind: "holding", body: holdingText(intent, sendAt, AUTO_POLICY, market.tz, market.lang), status: "queued" })
+    .values({ orgId, conversationId, direction: "out", author: "ai", kind: "holding", body: holdingText(intent, sendAt, AUTO_POLICY, tz, market.lang), status: "queued" })
     .returning({ id: messages.id });
   await enqueue(QUEUES.outbound, "send", { messageId: msg!.id }, { jobId: `msg-${msg!.id}`, delay: minutes * 60_000, attempts: 6 });
   return msg!.id;
@@ -340,11 +342,13 @@ export async function reserveColdSlot(
   settings: { businessHoursStart: number; businessHoursEnd: number },
   now = new Date(),
   country: string | null = "BR",
+  state: string | null = null,
 ): Promise<{ ok: true } | { ok: false; until: Date; reason: string }> {
   const market = marketOf(country);
+  const tz = leadTimeZone(country, state);
   const devBypass = process.env.NODE_ENV !== "production" && process.env.DEV_IGNORE_BUSINESS_HOURS === "true";
-  if (!devBypass && !inBusinessHours(now, settings.businessHoursStart, settings.businessHoursEnd, market.tz)) {
-    return { ok: false, until: nextBusinessOpening(now, settings.businessHoursStart, settings.businessHoursEnd, market.tz), reason: "Fora do horário comercial" };
+  if (!devBypass && !inBusinessHours(now, settings.businessHoursStart, settings.businessHoursEnd, tz)) {
+    return { ok: false, until: nextBusinessOpening(now, settings.businessHoursStart, settings.businessHoursEnd, tz), reason: "Fora do horário comercial" };
   }
   const r = redis();
   const nextKey = `rl:${instance.id}:next`;
@@ -367,8 +371,8 @@ export async function reserveColdSlot(
   if (countryKey && c > market.maxColdPerDay!) {
     await release();
     // Roughly the lead's next local midnight; the opening search then lands on tomorrow's first business hour.
-    const leadMidnight = new Date(now.getTime() + (24 - localHour(now, market.tz)) * 3600_000);
-    return { ok: false, until: nextBusinessOpening(leadMidnight, settings.businessHoursStart, settings.businessHoursEnd, market.tz), reason: `Limite diário para ${market.name}` };
+    const leadMidnight = new Date(now.getTime() + (24 - localHour(now, tz)) * 3600_000);
+    return { ok: false, until: nextBusinessOpening(leadMidnight, settings.businessHoursStart, settings.businessHoursEnd, tz), reason: `Limite diário para ${market.name}` };
   }
   if (d! > daily) {
     await release();
@@ -428,7 +432,8 @@ export async function sendQueuedMessage(messageId: string, opts: { client?: Evol
     if (conv.lastInboundAt && msg.kind === "followup") return cancel("Lead já respondeu");
     // A paced recovery can wait for hours: it is pointless once the lead wrote back after it was queued.
     if (msg.kind === "recovery" && conv.lastInboundAt && conv.lastInboundAt > msg.createdAt) return cancel("Lead respondeu");
-    const slot = await reserveColdSlot(inst, AUTO_POLICY, opts.now, await leadCountry(msg.orgId, conv.id));
+    const place = await leadPlace(msg.orgId, conv.id);
+    const slot = await reserveColdSlot(inst, AUTO_POLICY, opts.now, place.country, place.state);
     if (!slot.ok) return { status: "delay", until: slot.until, reason: slot.reason };
   }
 
@@ -649,7 +654,7 @@ async function handleUpsert(inst: typeof whatsappInstances.$inferSelect, d: Upse
     .where(eq(messages.conversationId, conv.id))
     .orderBy(asc(messages.createdAt))
     .limit(30);
-  const leadLang = marketOf(await leadCountry(orgId, conv.id)).lang;
+  const leadLang = marketOf((await leadPlace(orgId, conv.id)).country).lang;
   const c = await classifyMessage(orgId, text, history.slice(0, -1), settings.classifierConfidenceThreshold, fetchImpl, leadLang);
   await db.insert(intentClassifications).values({
     orgId,

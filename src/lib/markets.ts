@@ -54,3 +54,25 @@ export function marketForPhone(e164: string): Market | null {
   }
   return best;
 }
+
+/** Fuso de cada estado dos EUA (o fuso da maior parte do estado). */
+const US_STATE_TZ: Record<string, string> = Object.fromEntries(
+  (
+    [
+      ["America/New_York", "CT DE DC FL GA IN KY ME MD MA MI NH NJ NY NC OH PA RI SC VT VA WV"],
+      ["America/Chicago", "AL AR IL IA KS LA MN MS MO NE ND OK SD TN TX WI"],
+      ["America/Denver", "CO ID MT NM UT WY"],
+      ["America/Phoenix", "AZ"],
+      ["America/Los_Angeles", "CA NV OR WA"],
+      ["America/Anchorage", "AK"],
+      ["Pacific/Honolulu", "HI"],
+    ] as const
+  ).flatMap(([tz, states]) => states.split(" ").map((st) => [st, tz])),
+);
+
+/** Fuso do lead: nos EUA, pelo estado (sigla) quando conhecido, senão Nova York; nos demais, o do país. */
+export function leadTimeZone(country: string | null | undefined, state?: string | null): string {
+  const m = marketOf(country);
+  if (m.id !== "US") return m.tz;
+  return US_STATE_TZ[(state ?? "").trim().toUpperCase()] ?? m.tz;
+}
