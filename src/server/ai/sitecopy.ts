@@ -295,19 +295,19 @@ const copySchema = z.object({
 });
 type Copy = z.infer<typeof copySchema>;
 
-const BANNED = new RegExp(
-  [
-    // pt
-    "anos de (experi|mercado|tradi)", "desde (19|20)\\d\\d", "melhor (da|de|do)", "n[ºo°]\\s*1\\b", "l[ií]der", "premiad", "certificad", "garanti", "avalia[çc]", "estrelas", "depoiment", "clientes satisfeitos", "milhares de", "centenas de", "r\\$", "\\d+\\s*%", "promo[cç]", "desconto", "gr[aá]tis",
-    // es
-    "años de (experiencia|mercado|trayectoria)", "desde (19|20)\\d\\d", "el mejor", "líder", "premiad", "certificad", "garant[ií]a", "reseñas", "estrellas", "testimonios", "clientes satisfechos", "miles de", "cientos de", "descuento", "gratis", "oferta",
-    // en
-    "years of (experience|business|tradition)", "since (19|20)\\d\\d", "\\bbest\\b", "#\\s*1\\b", "\\bleader\\b", "award", "certified", "guarantee", "reviews", "\\bstars?\\b", "testimonial", "satisfied customers", "thousands of", "hundreds of", "discount", "\\bfree\\b", "\\bsale\\b",
-    // moedas
-    "\\$", "€", "£",
-  ].join("|"),
-  "i",
-);
+/** Afirmações que não podemos provar, por idioma do texto. A lista pt-BR é a original. */
+const BANNED: Record<Lang, RegExp> = {
+  "pt-BR": /(anos de (experi|mercado|tradi)|desde (19|20)\d\d|melhor (da|de|do)|n[ºo°]\s*1\b|l[ií]der|premiad|certificad|garanti|avalia[çc]|estrelas|depoiment|clientes satisfeitos|milhares de|centenas de|r\$|\d+\s*%|promo[cç]|desconto|gr[aá]tis)/i,
+  "pt-PT": /(anos de (experi|mercado|tradi)|desde (19|20)\d\d|melhor (da|de|do)|n[ºo°]\s*1\b|l[ií]der|premiad|certificad|garanti|avalia[çc]|estrelas|depoiment|clientes satisfeitos|milhares de|centenas de|r\$|\d+\s*%|promo[cç]|desconto|gr[aá]tis)/i,
+  es: /(años de (experiencia|mercado|trayectoria)|desde (19|20)\d\d|el mejor|líder|premiad|certificad|garant[ií]a|reseñas|estrellas|testimonios|clientes satisfechos|miles de|cientos de|descuento|gratis|\d+\s*%|[$€£])/i,
+  en: /(years of (experience|business|tradition)|since (19|20)\d\d|\bbest (in|of)\b|the best\b|#\s*1\b|\bleader\b|award|certified|guarantee|reviews|\bstars?\b|testimonial|satisfied customers|thousands of|hundreds of|discount|\bfree\b|\d+\s*%|[$€£])/i,
+};
+
+/** Remove o nome do negócio do texto, sem diferenciar maiúsculas. */
+export function withoutName(text: string, name: string) {
+  const n = name.trim();
+  return n ? text.split(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi")).join(" ") : text;
+}
 
 function strings(v: unknown): string[] {
   if (typeof v === "string") return [v];
@@ -318,8 +318,9 @@ function strings(v: unknown): string[] {
 
 /** Rejects copy that makes claims not grounded in the provided facts (awards, years, ratings, prices, numbers). */
 export function copyIsGrounded(copy: object, facts: BusinessFacts) {
-  const all = strings(copy).join(" ");
-  if (BANNED.test(all)) return false;
+  // O nome do negócio é dado, não afirmação ("Star Barbearia", "Best Burger").
+  const all = withoutName(strings(copy).join(" "), facts.name);
+  if (BANNED[siteLang(facts)].test(all)) return false;
   const factText = JSON.stringify(facts);
   const numbers = all.match(/\d{2,}/g) ?? [];
   return numbers.every((n) => factText.includes(n));
@@ -344,14 +345,16 @@ export async function generateSiteContent(orgId: string, b: BusinessFacts, fetch
     "site_copy",
     {
       system: [
-        `Você é redator sênior de landing pages para pequenos negócios. Escreva TODO o texto do site em ${LANG_NAME[lang]}, no idioma dos clientes do negócio, com frases curtas, específicas e que dão vontade de chamar no WhatsApp.`,
+        lang === "pt-BR"
+          ? "Você é redator sênior de landing pages para pequenos negócios brasileiros. Escreva em português do Brasil, com frases curtas, específicas e que dão vontade de chamar no WhatsApp."
+          : `Você é redator sênior de landing pages para pequenos negócios. Escreva TODO o texto do site em ${LANG_NAME[lang]}, no idioma dos clientes do negócio, com frases curtas, específicas e que dão vontade de chamar no WhatsApp.`,
         VOICE[seg.template] ?? VOICE.services,
         "Regras inegociáveis:",
         "- Use SOMENTE os fatos fornecidos. Não invente tempo de mercado, prêmios, certificações, avaliações, depoimentos, números, preços, promoções, descontos, garantias, horários, equipe, marcas ou serviços.",
         "- Em services, devolva exatamente os serviços da lista, na mesma ordem, cada um com uma descrição curta do que é o serviço (genérica, sem preço nem duração).",
         "- Destaques falam de como é ser atendido (ex.: agendar pelo WhatsApp, localização), nunca de conquistas.",
         "- Escreva como o dono do negócio falaria com um vizinho: simples, concreto, sem frase de efeito. Nada que soe como texto de IA ou de agência.",
-        "- As proibições abaixo valem também para os equivalentes em espanhol e inglês.",
+        ...(lang === "pt-BR" ? [] : ["- As proibições abaixo valem também para os equivalentes no idioma do texto."]),
         "- Proibido: 'excelência', 'qualidade', 'experiência única', 'descubra', 'mais que um', 'do seu jeito', 'sem complicação', 'bateu a fome', 'no capricho', 'transforme', 'eleve', perguntas retóricas, exclamações, emojis, trios de adjetivos.",
         "- tagline: só a categoria, 1 a 3 palavras (ex.: 'Restaurante', 'Barbearia'). heroTitle: até 7 palavras, vira o título da seção Sobre, sem repetir o nome do negócio. heroSubtitle: 1 frase dizendo o que é, onde fica e como pedir. about: 2 frases no máximo.",
         'Responda SOMENTE com JSON válido: {"tagline","heroTitle","heroSubtitle","ctaLabel","about","servicesTitle","servicesIntro","services":[{"name","description"}],"highlightsTitle","highlights":[{"title","description"}],"ctaTitle","ctaText","seoDescription"}',

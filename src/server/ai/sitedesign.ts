@@ -8,7 +8,7 @@ import { llmSiteModel, llmText } from "./llm";
 import { PAIRINGS, pairingById, pairingCatalogText } from "@/sites/font-pairings";
 import { generateSiteImage, imagesAvailable } from "./images";
 import { env } from "../env";
-import type { BusinessFacts } from "./sitecopy";
+import { withoutName, type BusinessFacts } from "./sitecopy";
 
 /**
  * Whole-site generation: the strongest model art-directs and writes a one-page site for this
@@ -17,7 +17,7 @@ import type { BusinessFacts } from "./sitecopy";
  */
 
 function systemPrompt(maxImages: number, lang: Lang = "pt-BR") {
-  return `Você é diretor de arte sênior e desenvolvedor front-end de um estúdio de design premiado (Awwwards, "Site of the Day"). Você cria a landing page de UM pequeno negócio real, como proposta para o dono. Ele vai abrir no celular e precisa pensar: "isso parece de agência cara, e parece MEU".
+  return `Você é diretor de arte sênior e desenvolvedor front-end de um estúdio de design premiado (Awwwards, "Site of the Day"). Você cria a landing page de UM pequeno negócio ${lang === "pt-BR" ? "brasileiro " : ""}real, como proposta para o dono. Ele vai abrir no celular e precisa pensar: "isso parece de agência cara, e parece MEU".
 
 1. ENTENDA O NEGÓCIO
 Descubra o que ele é de verdade pelo nome, categoria, endereço e bairro (ex.: "Mariazinha Bar e Comida Brasileira" = boteco de comida brasileira). Não force em categorias genéricas. Escreva em businessType.
@@ -38,7 +38,7 @@ Paleta de 3 a 5 cores coerente com o conceito (pode ser escura ou clara), contra
 5. FOTOS ${maxImages > 0 ? `(até ${maxImages}, geradas por IA a partir das suas descrições)
 - Liste em meta.images: [{"slot":"hero","prompt":"…","aspect":"16:9"}, …]. Slots: letras/números/hífen. Aspect: 1:1, 4:5, 3:4, 4:3, 3:2, 16:9 ou 21:9.
 - Use no HTML com src="{{IMG:slot}}" (ou no CSS: background-image:url({{IMG:slot}})). Sempre com alt descritivo e object-fit:cover.
-- Escreva os prompts em inglês, como um diretor de fotografia: assunto, enquadramento, luz, lente, clima, paleta de cor coerente com o site. Estilo fotografia editorial real (35mm, luz natural, grão leve). Contexto do país do negócio quando fizer sentido.
+- Escreva os prompts em inglês, como um diretor de fotografia: assunto, enquadramento, luz, lente, clima, paleta de cor coerente com o site. Estilo fotografia editorial real (35mm, luz natural, grão leve). ${lang === "pt-BR" ? "Contexto brasileiro" : "Contexto do país do negócio"} quando fizer sentido.
 - Nada de texto, letreiros, logotipos, marcas ou nomes nas fotos. Pessoas só de costas, desfocadas ou em detalhe (mãos, gestos). Mostre o tipo de produto/ambiente, nunca algo que pareça ser "o" estabelecimento.
 - A foto é protagonista em pelo menos uma seção: hero em tela cheia, imagem grande sangrando a borda, ou mosaico editorial.` : "(desativadas: não use imagens, só tipografia, cor, CSS e SVG)"}
 FOTOS REAIS: se "fotos_reais" vier nos fatos, são fotos do próprio estabelecimento (Google Maps). Elas valem mais que qualquer foto de IA: use-as com destaque (hero, galeria) pelo marcador {{IMG:slot}} de cada uma (ex.: {{IMG:foto-1}}), sem pedir fotos de IA para os mesmos lugares. Não descreva o que aparece nelas além do óbvio. Se houver URLs em "fotos" (fotos enviadas pelo vendedor), use-as diretamente em src.
@@ -55,8 +55,8 @@ O sistema oferece estes ganchos (sem você escrever JavaScript):
 Cabeçalho (o nome do negócio dentro de um elemento com o atributo data-brand, ex.: <a href="#inicio" data-brand>Nome</a>, e um botão de WhatsApp) → hero memorável com o NOME DO NEGÓCIO no único h1, o que é e onde fica, e o botão principal → sobre (curto) → o que oferece (itens fornecidos; cada um com link de WhatsApp já com o item) → fotos/galeria → como chegar (endereço, horário, WhatsApp, Instagram e o marcador {{MAP}}) → chamada final → rodapé. No celular, um botão fixo de WhatsApp no rodapé da tela.
 
 8. TEXTO (${LANG_NAME[lang]})
-Escreva TODO o texto visível do site, inclusive botões, rótulos, títulos e o texto dos marcadores {{WA:...}}, em ${LANG_NAME[lang]}: é o idioma dos clientes do negócio. As proibições abaixo valem também para os equivalentes nesse idioma.
-Como o dono falaria com um vizinho: concreto, específico do negócio e do bairro, frases curtas.
+${lang === "pt-BR" ? "" : `Escreva TODO o texto visível do site, inclusive botões, rótulos, títulos e o texto dos marcadores {{WA:...}}, em ${LANG_NAME[lang]}: é o idioma dos clientes do negócio. As proibições abaixo valem também para os equivalentes nesse idioma.
+`}Como o dono falaria com um vizinho: concreto, específico do negócio e do bairro, frases curtas.
 PROIBIDO inventar: anos de mercado, fundação, prêmios, avaliações, estrelas, depoimentos, número de clientes, preços, promoções, garantias, nomes de pessoas, pratos/serviços fora dos fatos, horários fora dos fatos, "24h". Nenhum número que não esteja nos fatos (numeração de seção 01–09 pode).
 Se os itens vierem marcados como sugestão, descreva-os de forma genérica.
 Evite: "excelência", "qualidade", "experiência única", "descubra", "mais que um", "transforme", "eleve", "bateu a fome", "no capricho", "sem complicação", perguntas retóricas, exclamações, emojis.
@@ -86,8 +86,7 @@ function factsPayload(b: BusinessFacts, extra: { whatsapp?: string; servicesAreS
   const market = marketOf(b.country);
   return {
     nome: b.name,
-    pais: market.name,
-    idioma_do_texto: LANG_NAME[market.lang],
+    ...(market.lang === "pt-BR" ? {} : { pais: market.name, idioma_do_texto: LANG_NAME[market.lang] }),
     categoria_da_fonte: b.category ?? null,
     segmento_da_busca: segmentText(market.lang, seg.id).label,
     endereco: b.address ?? null,
@@ -177,7 +176,12 @@ export function sanitizeDesign(html: string) {
     .replace(/style="([^"]*)"/g, (_, css: string) => `style="${cleanCss(css)}"`);
 }
 
-const BANNED = /(anos de (experi|mercado|tradi|hist)|desde (19|20)\d\d|fundad[oa] em|melhor (da|de|do)|n[ºo°]\s*1\b|l[ií]der|premiad|certificad|avalia[çc][ãa]o (dos|de) clientes|estrelas|depoiment|clientes satisfeitos|milhares de|centenas de|r\$|\d+\s*%|promo[cç]|desconto|gr[aá]tis|años de (experiencia|mercado|trayectoria)|fundad[oa] en|el mejor|líder|garant[ií]a|reseñas|testimonios|clientes satisfechos|miles de|cientos de|descuento|gratis|years of (experience|business|tradition)|since (19|20)\d\d|founded in|\bbest in\b|#\s*1\b|award|certified|guarantee|reviews|\bstars?\b|testimonial|satisfied customers|thousands of|hundreds of|discount|\bfree\b|[$€£])/i;
+const BANNED: Record<Lang, RegExp> = {
+  "pt-BR": /(anos de (experi|mercado|tradi|hist)|desde (19|20)\d\d|fundad[oa] em|melhor (da|de|do)|n[ºo°]\s*1\b|l[ií]der|premiad|certificad|avalia[çc][ãa]o (dos|de) clientes|estrelas|depoiment|clientes satisfeitos|milhares de|centenas de|r\$|\d+\s*%|promo[cç]|desconto|gr[aá]tis)/i,
+  "pt-PT": /(anos de (experi|mercado|tradi|hist)|desde (19|20)\d\d|fundad[oa] em|melhor (da|de|do)|n[ºo°]\s*1\b|l[ií]der|premiad|certificad|avalia[çc][ãa]o (dos|de) clientes|estrelas|depoiment|clientes satisfeitos|milhares de|centenas de|r\$|\d+\s*%|promo[cç]|desconto|gr[aá]tis)/i,
+  es: /(años de (experiencia|mercado|trayectoria)|desde (19|20)\d\d|fundad[oa] en|el mejor|líder|premiad|certificad|garant[ií]a|reseñas|estrellas|testimonios|clientes satisfechos|miles de|cientos de|descuento|gratis|\d+\s*%|[$€£])/i,
+  en: /(founded in|years of (experience|business|tradition)|since (19|20)\d\d|\bbest (in|of)\b|the best\b|#\s*1\b|\bleader\b|award|certified|guarantee|reviews|\bstars?\b|testimonial|satisfied customers|thousands of|hundreds of|discount|\bfree\b|\d+\s*%|[$€£])/i,
+};
 
 /** Visible text only (no CSS / markup), used for grounding checks. */
 export function visibleText(html: string) {
@@ -190,13 +194,15 @@ export function visibleText(html: string) {
 
 export function checkDesign(html: string, b: BusinessFacts, opts: { whatsapp?: string }) {
   const problems: string[] = [];
+  const lang = marketOf(b.country).lang;
   const text = visibleText(html);
   if (html.length < 4000) problems.push("site curto demais");
   if (html.length > 160_000) problems.push("site grande demais");
   if (!/<style>/i.test(html)) problems.push("sem CSS");
   const norm = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
   if (!norm(text).includes(norm(b.name).slice(0, 12).trim())) problems.push("o nome do negócio não aparece");
-  const banned = text.match(BANNED) ?? (!/24/.test(b.openingHours ?? "") ? text.match(/\b24\s?(h|horas|hrs?|hours)\b|24\/7/i) : null);
+  const claims = withoutName(text, b.name);
+  const banned = claims.match(BANNED[lang]) ?? (!/24/.test(b.openingHours ?? "") ? claims.match(lang === "pt-BR" || lang === "pt-PT" ? /\b24\s?(h|horas)\b/i : /\b24\s?(h|horas|hrs?|hours)\b|24\/7/i) : null);
   if (banned) problems.push(`afirmação não comprovada: "${banned[0]}"`);
   const facts = JSON.stringify(b).replace(/\D+/g, " ");
   const year = String(new Date().getFullYear());

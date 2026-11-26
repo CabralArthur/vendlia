@@ -29,8 +29,21 @@ export const HANDOFF_INTENTS: Intent[] = [
   "demo_request",
 ];
 
+/**
+ * Pedido de parar. As alternativas em português são as de sempre. Palavras soltas de outros idiomas
+ * (cancelar, baja, stop, unsubscribe) só valem como mensagem inteira; no meio de uma frase exige-se
+ * um objeto explícito ("darme de baja", "no me escriban más"), para não pegar "temporada baja".
+ */
+const STOP_RE = new RegExp(
+  [
+    String.raw`\b(sair|parar|pare|stop|remov|descadastr|nao (me )?(mande|envie|chame)|nao quero (mais )?(receber|mensage)|bloque|denunci|spam)`,
+    String.raw`^\W*(cancelar|cancel|baja|stop|unsubscribe|sair|parar|no more messages)\W*(por favor|porfa|pls|please)?\W*$`,
+    String.raw`\b(dar(me|nos)? de baja|cancelar (la |mi |nuestra )?suscripci|no me (escriban|escriba|manden|mande|contacten|contacte|envien|envie|molesten) (mas|nunca|ya)\b|dejen de (escribir|mandar|molestar|enviar)|unsubscribe me|stop (texting|messaging|sending|emailing|contacting)|(do not|dont|don't) (text|message|contact|email) me (again|anymore|any more))`,
+  ].join("|"),
+);
+
 const RULES: { intent: Intent; re: RegExp; urgency: Classification["urgency"]; sentiment: Classification["sentiment"]; action: string }[] = [
-  { intent: "stop_request", re: /\b(sair|parar|pare|stop|unsubscribe|remov|descadastr|cancelar|nao (me )?(mande|envie|chame)|nao quero (mais )?(receber|mensage)|bloque|denunci|spam|baja\b(?!\s+(el|la|los|las|un|una|de|del|precio|mas|tu|su)\b)|darme de baja|darnos de baja|no me (escriban|escriba|manden|mande|contacten|contacte|envien|envie|molesten|molestes|llamen|llames|escribas|mandes)|dejen de (escribir|mandar|molestar)|(do not|dont|don't) (text|message|contact|email|call) me|no more messages)/, urgency: "high", sentiment: "negative", action: "Bloquear contato imediatamente e confirmar remoção" },
+  { intent: "stop_request", re: STOP_RE, urgency: "high", sentiment: "negative", action: "Bloquear contato imediatamente e confirmar remoção" },
   { intent: "not_interested", re: /(nao (tenho )?interesse|nao preciso|ja (tenho|temos) (um )?site|sem interesse|nao,? obrigad|nao quero|dispenso)/, urgency: "low", sentiment: "negative", action: "Marcar como perdido e não insistir" },
   { intent: "human_requested", re: /(falar com (alguem|uma pessoa|atendente|humano|voce)|me (liga|ligue)|pode (me )?ligar|ligacao|e (um )?robo|e bot)/, urgency: "high", sentiment: "neutral", action: "Operador deve assumir e responder pessoalmente" },
   { intent: "purchase_intent", re: /(quero (fechar|contratar|o site|esse|comprar|fazer)|vamos fechar|fechado|fechou|como (faco|faz) (para|pra) (pagar|contratar|fechar)|manda o (pix|link|boleto)|pode fazer|bora fazer|aceito)/, urgency: "high", sentiment: "positive", action: "Enviar proposta e link de pagamento agora" },
@@ -74,7 +87,20 @@ export function classifyByRules(text: string): Classification {
   };
 }
 
-const systemPrompt = (lang: Lang) => `Você classifica mensagens de WhatsApp recebidas por uma agência que oferece criação de sites para pequenos negócios.
+const SYSTEM_PT_BR = `Você classifica mensagens de WhatsApp recebidas por uma agência que oferece criação de sites para pequenos negócios brasileiros.
+A agência enviou ao negócio uma demonstração gratuita de site. Classifique a ÚLTIMA mensagem do cliente considerando o histórico.
+Intenções possíveis: ${INTENTS.join(", ")}.
+Regras:
+- "stop_request" para qualquer pedido de parar/sair/não receber mensagens.
+- "price_request" quando pergunta valores; "negotiation" quando pede desconto/condições; "purchase_intent" quando quer contratar/pagar.
+- Nunca invente preços, descontos, prazos ou garantias em suggestedReply. Se a resposta exigir esses dados, deixe suggestedReply null.
+- suggestedReply deve ser curto, em português do Brasil, cordial e sem promessas.
+Responda SOMENTE com JSON: {"intent","confidence"(0-1),"urgency"("low"|"medium"|"high"),"sentiment"("negative"|"neutral"|"positive"),"suggestedAction","suggestedReply"(string|null),"reason","handoffRequired"(boolean),"summary"}`;
+
+const systemPrompt = (lang: Lang) =>
+  lang === "pt-BR"
+    ? SYSTEM_PT_BR
+    : `Você classifica mensagens de WhatsApp recebidas por uma agência que oferece criação de sites para pequenos negócios.
 A agência enviou ao negócio uma demonstração gratuita de site. A mensagem do cliente pode estar em português, espanhol ou inglês. Classifique a ÚLTIMA mensagem do cliente considerando o histórico.
 Intenções possíveis: ${INTENTS.join(", ")}.
 Regras:

@@ -7,6 +7,7 @@ import { greetingFor, segmentText, t } from "@/lib/i18n";
 import { holdingText, intakeEvolutionWebhook, processProviderEvent, queueOutreach } from "@/server/whatsapp/service";
 import { classifyByRules } from "@/server/ai/classify";
 import { buildRuleContent, copyIsGrounded } from "@/server/ai/sitecopy";
+import { checkDesign } from "@/server/ai/sitedesign";
 import { humanHours, SiteRender } from "@/sites/render";
 import { ingestCandidates } from "@/server/discovery/ingest";
 import { generateSiteForLead } from "@/server/sites/service";
@@ -87,6 +88,18 @@ describe("site no idioma do lead", () => {
     expect(humanHours("Mo-Fr 11:00-15:30", "en")).toBe("Mon to Fri 11 am–3:30 pm");
   });
 
+  it("a checagem de afirmações usa a lista do idioma e ignora o nome do negócio", () => {
+    const star = { ...facts, name: "Star Barbearia", country: "BR" };
+    expect(copyIsGrounded({ a: "Star Barbearia na Roma Norte. Free Style e Best Burger na vizinhança, uma oferta de $ e garantía de sorriso." }, star)).toBe(true);
+    expect(copyIsGrounded({ a: "Star Barbearia: o melhor da cidade" }, star)).toBe(false);
+    const us = { ...facts, name: "Miami Cuts", country: "US" };
+    expect(copyIsGrounded({ a: "Miami Cuts is the best in town." }, us)).toBe(false);
+    expect(copyIsGrounded({ a: "Miami Cuts is a barbershop in Miami." }, us)).toBe(true);
+    const html = (txt: string) => `<style>.vai{}</style><main>${txt} {{WA}} ${"x ".repeat(2500)}</main>`;
+    expect(checkDesign(html("Star Barbearia, Free Style e Best Burger"), star, { whatsapp: "5581999991002" })).toEqual([]);
+    expect(checkDesign(html("Miami Cuts, the best in town"), us, { whatsapp: "13055551234" }).join(" ")).toContain("afirmação não comprovada");
+  });
+
   it("render com lang en mostra Phone/Contact e não Telefone", () => {
     const base = buildRuleContent({ ...facts, country: "US", phoneE164: "13055551234", address: undefined });
     const c: SiteContent = { ...base, contact: { ...base.contact, whatsapp: undefined } };
@@ -160,6 +173,26 @@ describe("idioma na abordagem e no opt-out", () => {
       expect(classifyByRules(x).intent, x).toBe("stop_request");
     }
     expect(classifyByRules("baja el precio?").intent).not.toBe("stop_request");
+  });
+
+  it("palavras soltas no meio de uma pergunta não suprimem o lead", () => {
+    for (const x of [
+      "posso cancelar quando quiser?",
+      "se eu quiser cancelar depois, como faço?",
+      "e se eu cancelar a assinatura?",
+      "cancelar la cita?",
+      "puedo cancelar cuando quiera?",
+      "estamos en temporada baja",
+      "la calidad baja?",
+      "no me mandes el precio todavía",
+      "don't call me, text me",
+      "no more messages until monday",
+    ]) {
+      expect(classifyByRules(x).intent, x).not.toBe("stop_request");
+    }
+    for (const x of ["cancelar", "Baja.", "unsubscribe me", "stop texting me", "quiero darme de baja", "no me manden más", "parar"]) {
+      expect(classifyByRules(x).intent, x).toBe("stop_request");
+    }
   });
 
   it("US responde STOP e AR responde baja por favor: entram na supressão e recebem a confirmação no idioma", async () => {
