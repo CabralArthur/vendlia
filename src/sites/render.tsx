@@ -52,7 +52,7 @@ export function humanHours(raw: string, lang: Lang = "pt-BR") {
         .replace(/([A-Za-záéíóúç]{3})-([A-Za-záéíóúç]{3})/g, `$1 ${h.to} $2`)
         .replace(/(\d{2}):(\d{2})/g, (_, hh: string, m: string) => h.clock(Number(hh), m))
         .replace(/(\dh\d*)-(\d)/g, `$1${h.range}$2`)
-        .replace(/(\d(?::\d\d)?(?: ?[ap]m)?)-(\d)/g, `$1${h.range}$2`)
+        .replace(lang === "pt-BR" ? /(?!)/ : /(\d(?::\d\d)?(?: ?[ap]m)?)-(\d)/g, `$1${h.range}$2`)
         .replace(/\boff\b/i, h.closed),
     )
     .join(" · ");

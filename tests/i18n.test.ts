@@ -88,6 +88,13 @@ describe("site no idioma do lead", () => {
     expect(humanHours("Mo-Fr 11:00-15:30", "en")).toBe("Mon to Fri 11 am–3:30 pm");
   });
 
+  it("nome curto só sai como palavra inteira; faixa 9-18 do pt-BR não muda", () => {
+    const bar = { ...facts, name: "Bar", country: "US" };
+    expect(copyIsGrounded({ a: "Bar open; free barbershop" }, bar)).toBe(false);
+    expect(copyIsGrounded({ a: "Bar in town. Barbershop, no extras." }, bar)).toBe(true);
+    expect(humanHours("Mo-Fr 9-18")).toBe("Seg a Sex 9-18");
+  });
+
   it("a checagem de afirmações usa a lista do idioma e ignora o nome do negócio", () => {
     const star = { ...facts, name: "Star Barbearia", country: "BR" };
     expect(copyIsGrounded({ a: "Star Barbearia na Roma Norte. Free Style e Best Burger na vizinhança, uma oferta de $ e garantía de sorriso." }, star)).toBe(true);
@@ -190,7 +197,7 @@ describe("idioma na abordagem e no opt-out", () => {
     ]) {
       expect(classifyByRules(x).intent, x).not.toBe("stop_request");
     }
-    for (const x of ["cancelar", "Baja.", "unsubscribe me", "stop texting me", "quiero darme de baja", "no me manden más", "parar"]) {
+    for (const x of ["cancelar", "Baja.", "unsubscribe me", "stop texting me", "quiero darme de baja", "no me manden más", "parar", "no me escriban", "no me manden mensajes", "no me contacten", "no quiero recibir mensajes", "dejen de escribirme"]) {
       expect(classifyByRules(x).intent, x).toBe("stop_request");
     }
   });

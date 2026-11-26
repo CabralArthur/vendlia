@@ -306,7 +306,10 @@ const BANNED: Record<Lang, RegExp> = {
 /** Remove o nome do negócio do texto, sem diferenciar maiúsculas. */
 export function withoutName(text: string, name: string) {
   const n = name.trim();
-  return n ? text.split(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi")).join(" ") : text;
+  if (!n) return text;
+  const esc = n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // Nome curto ("Bar", "Ana") só sai como palavra inteira, para não apagar pedaços de outras palavras.
+  return text.split(new RegExp(n.length < 4 ? `\\b${esc}\\b` : esc, "gi")).join(" ");
 }
 
 function strings(v: unknown): string[] {

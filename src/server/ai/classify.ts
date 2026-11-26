@@ -38,7 +38,7 @@ const STOP_RE = new RegExp(
   [
     String.raw`\b(sair|parar|pare|stop|remov|descadastr|nao (me )?(mande|envie|chame)|nao quero (mais )?(receber|mensage)|bloque|denunci|spam)`,
     String.raw`^\W*(cancelar|cancel|baja|stop|unsubscribe|sair|parar|no more messages)\W*(por favor|porfa|pls|please)?\W*$`,
-    String.raw`\b(dar(me|nos)? de baja|cancelar (la |mi |nuestra )?suscripci|no me (escriban|escriba|manden|mande|contacten|contacte|envien|envie|molesten) (mas|nunca|ya)\b|dejen de (escribir|mandar|molestar|enviar)|unsubscribe me|stop (texting|messaging|sending|emailing|contacting)|(do not|dont|don't) (text|message|contact|email) me (again|anymore|any more))`,
+    String.raw`\b(dar(me|nos)? de baja|cancelar (la |mi |nuestra )?suscripci|no me (escriban|escribas|manden|mandes|contacten|contactes|envien|envies|molesten|molestes)(\W*$|\s+(mensajes|mas|nunca|ya)\b)|no quiero recibir (mensajes|mas)\b|dej(a|an|en) de (escribirme|mandarme|enviarme|escribir|mandar|molestar|enviar)|unsubscribe me|stop (texting|messaging|sending|emailing|contacting)|(do not|dont|don't) (text|message|contact|email) me (again|anymore|any more))`,
   ].join("|"),
 );
 
