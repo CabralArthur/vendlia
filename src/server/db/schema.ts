@@ -284,6 +284,8 @@ export type SiteLogo = {
 export type SiteContent = {
   /** Idioma do site; ausente = pt-BR. */
   lang?: Lang;
+  /** País (ISO-2) do negócio, para dados estruturados; ausente = BR. */
+  country?: string;
   businessName: string;
   tagline: string;
   heroTitle: string;

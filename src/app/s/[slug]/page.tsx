@@ -2,6 +2,7 @@ import "@/sites/fonts.css";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Site, jsonLd } from "@/sites/render";
+import { OG_LOCALE } from "@/lib/i18n";
 import { canonicalFor, countView, resolveBySlug } from "@/sites/load";
 
 type P = { params: Promise<{ slug: string }>; searchParams: Promise<{ k?: string; embed?: string }> };
@@ -17,7 +18,7 @@ export async function generateMetadata({ params, searchParams }: P): Promise<Met
     description: r.content.seo.description,
     robots: r.demo ? { index: false, follow: false } : { index: true, follow: true },
     alternates: r.demo ? undefined : { canonical: canonicalFor(r) },
-    openGraph: { title: r.content.seo.title, description: r.content.seo.description, type: "website", locale: "pt_BR" },
+    openGraph: { title: r.content.seo.title, description: r.content.seo.description, type: "website", locale: OG_LOCALE[r.content.lang ?? "pt-BR"] },
   };
 }
 

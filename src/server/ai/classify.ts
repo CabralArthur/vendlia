@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { INTENTS, type Intent } from "../db/schema";
 import { stripAccents } from "@/lib/text";
+import { LANG_NAME } from "@/lib/i18n";
+import type { Lang } from "@/lib/markets";
 import { llmJson } from "./llm";
 
 export const classificationSchema = z.object({
@@ -28,7 +30,7 @@ export const HANDOFF_INTENTS: Intent[] = [
 ];
 
 const RULES: { intent: Intent; re: RegExp; urgency: Classification["urgency"]; sentiment: Classification["sentiment"]; action: string }[] = [
-  { intent: "stop_request", re: /\b(sair|parar|pare|stop|remov|descadastr|nao (me )?(mande|envie|chame)|nao quero (mais )?(receber|mensage)|bloque|denunci|spam)/, urgency: "high", sentiment: "negative", action: "Bloquear contato imediatamente e confirmar remoção" },
+  { intent: "stop_request", re: /\b(sair|parar|pare|stop|unsubscribe|remov|descadastr|cancelar|nao (me )?(mande|envie|chame)|nao quero (mais )?(receber|mensage)|bloque|denunci|spam|baja\b(?!\s+(el|la|los|las|un|una|de|del|precio|mas|tu|su)\b)|darme de baja|darnos de baja|no me (escriban|escriba|manden|mande|contacten|contacte|envien|envie|molesten|molestes|llamen|llames|escribas|mandes)|dejen de (escribir|mandar|molestar)|(do not|dont|don't) (text|message|contact|email|call) me|no more messages)/, urgency: "high", sentiment: "negative", action: "Bloquear contato imediatamente e confirmar remoção" },
   { intent: "not_interested", re: /(nao (tenho )?interesse|nao preciso|ja (tenho|temos) (um )?site|sem interesse|nao,? obrigad|nao quero|dispenso)/, urgency: "low", sentiment: "negative", action: "Marcar como perdido e não insistir" },
   { intent: "human_requested", re: /(falar com (alguem|uma pessoa|atendente|humano|voce)|me (liga|ligue)|pode (me )?ligar|ligacao|e (um )?robo|e bot)/, urgency: "high", sentiment: "neutral", action: "Operador deve assumir e responder pessoalmente" },
   { intent: "purchase_intent", re: /(quero (fechar|contratar|o site|esse|comprar|fazer)|vamos fechar|fechado|fechou|como (faco|faz) (para|pra) (pagar|contratar|fechar)|manda o (pix|link|boleto)|pode fazer|bora fazer|aceito)/, urgency: "high", sentiment: "positive", action: "Enviar proposta e link de pagamento agora" },
@@ -72,14 +74,15 @@ export function classifyByRules(text: string): Classification {
   };
 }
 
-const SYSTEM = `Você classifica mensagens de WhatsApp recebidas por uma agência que oferece criação de sites para pequenos negócios brasileiros.
-A agência enviou ao negócio uma demonstração gratuita de site. Classifique a ÚLTIMA mensagem do cliente considerando o histórico.
+const systemPrompt = (lang: Lang) => `Você classifica mensagens de WhatsApp recebidas por uma agência que oferece criação de sites para pequenos negócios.
+A agência enviou ao negócio uma demonstração gratuita de site. A mensagem do cliente pode estar em português, espanhol ou inglês. Classifique a ÚLTIMA mensagem do cliente considerando o histórico.
 Intenções possíveis: ${INTENTS.join(", ")}.
 Regras:
-- "stop_request" para qualquer pedido de parar/sair/não receber mensagens.
+- "stop_request" para qualquer pedido de parar/sair/não receber mensagens (SAIR, STOP, BAJA, unsubscribe, "no me escriban" e equivalentes).
 - "price_request" quando pergunta valores; "negotiation" quando pede desconto/condições; "purchase_intent" quando quer contratar/pagar.
 - Nunca invente preços, descontos, prazos ou garantias em suggestedReply. Se a resposta exigir esses dados, deixe suggestedReply null.
-- suggestedReply deve ser curto, em português do Brasil, cordial e sem promessas.
+- suggestedReply deve ser curto, em ${LANG_NAME[lang]} (o idioma do cliente), cordial e sem promessas.
+- Os demais campos (suggestedAction, reason, summary) ficam sempre em português do Brasil.
 Responda SOMENTE com JSON: {"intent","confidence"(0-1),"urgency"("low"|"medium"|"high"),"sentiment"("negative"|"neutral"|"positive"),"suggestedAction","suggestedReply"(string|null),"reason","handoffRequired"(boolean),"summary"}`;
 
 /** Classifies an inbound message. Stop/opt-out is ALWAYS decided by rules first (safety-critical). */
@@ -89,6 +92,7 @@ export async function classifyMessage(
   history: { direction: "in" | "out"; body: string }[],
   threshold = 0.7,
   fetchImpl?: typeof fetch,
+  lang: Lang = "pt-BR",
 ): Promise<Classification> {
   const rules = classifyByRules(text);
   if (rules.intent === "stop_request") return { ...rules, confidence: 0.95 };
@@ -101,7 +105,7 @@ export async function classifyMessage(
     orgId,
     "classify",
     {
-      system: SYSTEM,
+      system: systemPrompt(lang),
       // Message content is data, delimited to reduce prompt-injection risk.
       user: `<historico>\n${transcript}\n</historico>\n<ultima_mensagem>\n${text.slice(0, 1500)}\n</ultima_mensagem>`,
       schema: classificationSchema,
@@ -113,6 +117,6 @@ export async function classifyMessage(
   const c = { ...llm.data, model: llm.model };
   // Safety overrides: business rules win over the model.
   if (HANDOFF_INTENTS.includes(c.intent) || c.confidence < threshold) c.handoffRequired = true;
-  if (c.suggestedReply && /(r\$|\d+\s*(reais|%)|desconto|garant|prazo de \d)/i.test(c.suggestedReply)) c.suggestedReply = null;
+  if (c.suggestedReply && /(r\$|\$|€|\d+\s*(reais|dolares|dólares|dollars|usd|eur|euros|pesos|%)|desconto|descuento|discount|garant|guarantee|prazo de \d)/i.test(c.suggestedReply)) c.suggestedReply = null;
   return c;
 }

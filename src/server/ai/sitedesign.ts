@@ -1,6 +1,8 @@
 import sanitizeHtml from "sanitize-html";
 import type { SiteAi } from "../db/schema";
 import { segmentById } from "../discovery/segments";
+import { LANG_NAME, segmentText, t } from "@/lib/i18n";
+import { marketOf, type Lang } from "@/lib/markets";
 import { formatPhone, isLikelyMobile } from "@/lib/phone";
 import { llmSiteModel, llmText } from "./llm";
 import { PAIRINGS, pairingById, pairingCatalogText } from "@/sites/font-pairings";
@@ -14,8 +16,8 @@ import type { BusinessFacts } from "./sitecopy";
  * no outside links), check it for invented claims, and fall back to the template if anything fails.
  */
 
-function systemPrompt(maxImages: number) {
-  return `Você é diretor de arte sênior e desenvolvedor front-end de um estúdio de design premiado (Awwwards, "Site of the Day"). Você cria a landing page de UM pequeno negócio brasileiro real, como proposta para o dono. Ele vai abrir no celular e precisa pensar: "isso parece de agência cara, e parece MEU".
+function systemPrompt(maxImages: number, lang: Lang = "pt-BR") {
+  return `Você é diretor de arte sênior e desenvolvedor front-end de um estúdio de design premiado (Awwwards, "Site of the Day"). Você cria a landing page de UM pequeno negócio real, como proposta para o dono. Ele vai abrir no celular e precisa pensar: "isso parece de agência cara, e parece MEU".
 
 1. ENTENDA O NEGÓCIO
 Descubra o que ele é de verdade pelo nome, categoria, endereço e bairro (ex.: "Mariazinha Bar e Comida Brasileira" = boteco de comida brasileira). Não force em categorias genéricas. Escreva em businessType.
@@ -36,7 +38,7 @@ Paleta de 3 a 5 cores coerente com o conceito (pode ser escura ou clara), contra
 5. FOTOS ${maxImages > 0 ? `(até ${maxImages}, geradas por IA a partir das suas descrições)
 - Liste em meta.images: [{"slot":"hero","prompt":"…","aspect":"16:9"}, …]. Slots: letras/números/hífen. Aspect: 1:1, 4:5, 3:4, 4:3, 3:2, 16:9 ou 21:9.
 - Use no HTML com src="{{IMG:slot}}" (ou no CSS: background-image:url({{IMG:slot}})). Sempre com alt descritivo e object-fit:cover.
-- Escreva os prompts em inglês, como um diretor de fotografia: assunto, enquadramento, luz, lente, clima, paleta de cor coerente com o site. Estilo fotografia editorial real (35mm, luz natural, grão leve). Contexto brasileiro quando fizer sentido.
+- Escreva os prompts em inglês, como um diretor de fotografia: assunto, enquadramento, luz, lente, clima, paleta de cor coerente com o site. Estilo fotografia editorial real (35mm, luz natural, grão leve). Contexto do país do negócio quando fizer sentido.
 - Nada de texto, letreiros, logotipos, marcas ou nomes nas fotos. Pessoas só de costas, desfocadas ou em detalhe (mãos, gestos). Mostre o tipo de produto/ambiente, nunca algo que pareça ser "o" estabelecimento.
 - A foto é protagonista em pelo menos uma seção: hero em tela cheia, imagem grande sangrando a borda, ou mosaico editorial.` : "(desativadas: não use imagens, só tipografia, cor, CSS e SVG)"}
 FOTOS REAIS: se "fotos_reais" vier nos fatos, são fotos do próprio estabelecimento (Google Maps). Elas valem mais que qualquer foto de IA: use-as com destaque (hero, galeria) pelo marcador {{IMG:slot}} de cada uma (ex.: {{IMG:foto-1}}), sem pedir fotos de IA para os mesmos lugares. Não descreva o que aparece nelas além do óbvio. Se houver URLs em "fotos" (fotos enviadas pelo vendedor), use-as diretamente em src.
@@ -52,7 +54,8 @@ O sistema oferece estes ganchos (sem você escrever JavaScript):
 7. ESTRUTURA (adapte ordem e forma ao conceito)
 Cabeçalho (o nome do negócio dentro de um elemento com o atributo data-brand, ex.: <a href="#inicio" data-brand>Nome</a>, e um botão de WhatsApp) → hero memorável com o NOME DO NEGÓCIO no único h1, o que é e onde fica, e o botão principal → sobre (curto) → o que oferece (itens fornecidos; cada um com link de WhatsApp já com o item) → fotos/galeria → como chegar (endereço, horário, WhatsApp, Instagram e o marcador {{MAP}}) → chamada final → rodapé. No celular, um botão fixo de WhatsApp no rodapé da tela.
 
-8. TEXTO (português do Brasil)
+8. TEXTO (${LANG_NAME[lang]})
+Escreva TODO o texto visível do site, inclusive botões, rótulos, títulos e o texto dos marcadores {{WA:...}}, em ${LANG_NAME[lang]}: é o idioma dos clientes do negócio. As proibições abaixo valem também para os equivalentes nesse idioma.
 Como o dono falaria com um vizinho: concreto, específico do negócio e do bairro, frases curtas.
 PROIBIDO inventar: anos de mercado, fundação, prêmios, avaliações, estrelas, depoimentos, número de clientes, preços, promoções, garantias, nomes de pessoas, pratos/serviços fora dos fatos, horários fora dos fatos, "24h". Nenhum número que não esteja nos fatos (numeração de seção 01–09 pode).
 Se os itens vierem marcados como sugestão, descreva-os de forma genérica.
@@ -80,10 +83,13 @@ export type DesignMeta = { businessType: string; pairing: string; fonts: SiteAi[
 
 function factsPayload(b: BusinessFacts, extra: { whatsapp?: string; servicesAreSuggestions: boolean; services: string[]; photos: string[]; realPhotos: RealPhoto[] }) {
   const seg = segmentById(b.segment);
+  const market = marketOf(b.country);
   return {
     nome: b.name,
+    pais: market.name,
+    idioma_do_texto: LANG_NAME[market.lang],
     categoria_da_fonte: b.category ?? null,
-    segmento_da_busca: seg.label,
+    segmento_da_busca: segmentText(market.lang, seg.id).label,
     endereco: b.address ?? null,
     bairro: b.neighborhood ?? null,
     cidade: b.city ?? null,
@@ -171,7 +177,7 @@ export function sanitizeDesign(html: string) {
     .replace(/style="([^"]*)"/g, (_, css: string) => `style="${cleanCss(css)}"`);
 }
 
-const BANNED = /(anos de (experi|mercado|tradi|hist)|desde (19|20)\d\d|fundad[oa] em|melhor (da|de|do)|n[ºo°]\s*1\b|l[ií]der|premiad|certificad|avalia[çc][ãa]o (dos|de) clientes|estrelas|depoiment|clientes satisfeitos|milhares de|centenas de|r\$|\d+\s*%|promo[cç]|desconto|gr[aá]tis)/i;
+const BANNED = /(anos de (experi|mercado|tradi|hist)|desde (19|20)\d\d|fundad[oa] em|melhor (da|de|do)|n[ºo°]\s*1\b|l[ií]der|premiad|certificad|avalia[çc][ãa]o (dos|de) clientes|estrelas|depoiment|clientes satisfeitos|milhares de|centenas de|r\$|\d+\s*%|promo[cç]|desconto|gr[aá]tis|años de (experiencia|mercado|trayectoria)|fundad[oa] en|el mejor|líder|garant[ií]a|reseñas|testimonios|clientes satisfechos|miles de|cientos de|descuento|gratis|years of (experience|business|tradition)|since (19|20)\d\d|founded in|\bbest in\b|#\s*1\b|award|certified|guarantee|reviews|\bstars?\b|testimonial|satisfied customers|thousands of|hundreds of|discount|\bfree\b|[$€£])/i;
 
 /** Visible text only (no CSS / markup), used for grounding checks. */
 export function visibleText(html: string) {
@@ -190,7 +196,7 @@ export function checkDesign(html: string, b: BusinessFacts, opts: { whatsapp?: s
   if (!/<style>/i.test(html)) problems.push("sem CSS");
   const norm = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
   if (!norm(text).includes(norm(b.name).slice(0, 12).trim())) problems.push("o nome do negócio não aparece");
-  const banned = text.match(BANNED) ?? (!/24/.test(b.openingHours ?? "") ? text.match(/\b24\s?(h|horas)\b/i) : null);
+  const banned = text.match(BANNED) ?? (!/24/.test(b.openingHours ?? "") ? text.match(/\b24\s?(h|horas|hrs?|hours)\b|24\/7/i) : null);
   if (banned) problems.push(`afirmação não comprovada: "${banned[0]}"`);
   const facts = JSON.stringify(b).replace(/\D+/g, " ");
   const year = String(new Date().getFullYear());
@@ -202,15 +208,16 @@ export function checkDesign(html: string, b: BusinessFacts, opts: { whatsapp?: s
 }
 
 /** Replaces link placeholders with real, safe URLs. Unknown or unavailable placeholders become "#". */
-export function fillPlaceholders(html: string, c: { whatsapp?: string; phone?: string; email?: string; instagram?: string; mapsUrl?: string; mapEmbed?: string; name: string; images?: Record<string, string>; fallbackColor?: string }) {
+export function fillPlaceholders(html: string, c: { whatsapp?: string; phone?: string; email?: string; instagram?: string; mapsUrl?: string; mapEmbed?: string; name: string; images?: Record<string, string>; fallbackColor?: string; lang?: Lang }) {
   // Missing photo → soft tinted block, so the layout keeps its shape.
   const tint = /^#[0-9a-f]{6}$/i.test(c.fallbackColor ?? "") ? c.fallbackColor! : "#d9d4cc";
   const blank = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="10"><rect width="16" height="10" fill="${tint}"/></svg>`)}`;
+  const lang = c.lang ?? "pt-BR";
   const wa = (text: string) => (c.whatsapp ? `https://wa.me/${c.whatsapp}?text=${encodeURIComponent(text)}` : c.phone ? `tel:+${c.phone}` : "#");
   const esc = (u: string) => u.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
   return html
-    .replace(/\{\{WA:([^}]*)\}\}/g, (_, t: string) => esc(wa(`Olá! Vi o site de vocês. ${t.replace(/&amp;/g, "&").trim()}`)))
-    .replace(/\{\{WA\}\}/g, esc(wa("Olá! Vi o site de vocês e gostaria de mais informações.")))
+    .replace(/\{\{WA:([^}]*)\}\}/g, (_, tx: string) => esc(wa(`${t(lang, "waPrefix")} ${tx.replace(/&amp;/g, "&").trim()}`)))
+    .replace(/\{\{WA\}\}/g, esc(wa(t(lang, "waHello"))))
     .replace(/\{\{MAPS\}\}/g, c.mapsUrl ? esc(c.mapsUrl) : "#")
     .replace(/\{\{INSTAGRAM\}\}/g, c.instagram ? `https://instagram.com/${encodeURIComponent(c.instagram)}` : "#")
     .replace(/\{\{TEL\}\}/g, c.phone ? `tel:+${c.phone}` : "#")
@@ -220,7 +227,7 @@ export function fillPlaceholders(html: string, c: { whatsapp?: string; phone?: s
       return u && (/^\/api\/assets\/[0-9a-f-]{36}$/.test(u) || /^\/api\/places\/photo\?n=[\w%.-]+&w=\d+$/.test(u)) ? esc(u) : blank;
     })
     .replace(/\{\{YEAR\}\}/g, String(new Date().getFullYear()))
-    .replace(/\{\{MAP\}\}/g, c.mapEmbed ? `<iframe src="${esc(c.mapEmbed)}" title="Mapa: ${esc(c.name)}" loading="lazy" style="border:0;width:100%;height:100%;min-height:300px;display:block"></iframe>` : "")
+    .replace(/\{\{MAP\}\}/g, c.mapEmbed ? `<iframe src="${esc(c.mapEmbed)}" title="${esc(t(lang, "map"))}: ${esc(c.name)}" loading="lazy" style="border:0;width:100%;height:100%;min-height:300px;display:block"></iframe>` : "")
     .replace(/\{\{[A-Z]+(:[^}]*)?\}\}/g, "#");
 }
 
@@ -275,7 +282,7 @@ export async function designSite(
   const model = llmSiteModel();
   // Real photos replace AI ones: with 3+ real photos the design needs at most one AI image.
   const maxImages = imagesAvailable() ? Math.max(0, Math.min(env().SITE_IMAGES - (opts.photos?.length ?? 0) - real.length, real.length >= 3 ? 1 : 6)) : 0;
-  const system = systemPrompt(maxImages);
+  const system = systemPrompt(maxImages, marketOf(b.country).lang);
   let user = `<fatos>\n${JSON.stringify(facts, null, 1)}\n</fatos>`;
   if (opts.previous && opts.instructions) {
     user += `\n\nEste é o site atual. Mantenha o que funciona e aplique SOMENTE este pedido de ajuste do vendedor: "${opts.instructions.slice(0, 1200)}"\n<site_atual>\n${opts.previous.html}\n</site_atual>`;

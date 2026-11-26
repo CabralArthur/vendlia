@@ -2,6 +2,8 @@ import { and, desc, eq } from "drizzle-orm";
 import { db, businesses, leads, websites, websiteVersions, type SiteContent, type TemplateId, TEMPLATES } from "../db";
 import { segmentById } from "../discovery/segments";
 import { generateSiteContent } from "../ai/sitecopy";
+import { segmentText } from "@/lib/i18n";
+import { marketOf } from "@/lib/markets";
 import { designSite } from "../ai/sitedesign";
 import { generateLogos } from "../ai/logo";
 import { llmConfigured } from "../ai/llm";
@@ -43,7 +45,7 @@ export async function generateSiteForLead(
   const wantAi = (opts.mode ?? "ai") === "ai";
   await setSiteGen(leadId, { status: "running", step: wantAi ? "A IA está criando o design e os textos (1 a 4 minutos)…" : "Montando o site…", mode: wantAi ? "ai" : "template", startedAt: Date.now() });
   try {
-    const services = facts.services.length ? facts.services : seg.defaultServices;
+    const services = facts.services.length ? facts.services : segmentText(marketOf(b.country).lang, seg.id).services;
     const photos = [prev?.content.coverImage, ...(prev?.content.gallery ?? [])].filter((x): x is string => !!x);
     const realPhotos = (b.photos ?? []).slice(0, 6).map((p, i) => ({ slot: `foto-${i + 1}`, path: `/api/places/photo?n=${encodeURIComponent(p.name)}&w=1600`, author: p.author }));
     const [content, design] = await Promise.all([

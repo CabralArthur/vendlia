@@ -1,8 +1,8 @@
 import { eq } from "drizzle-orm";
+import { t } from "@/lib/i18n";
 import { db, organizations, type OrgSettings } from "./db";
 
-export const DEFAULT_OUTREACH_TEMPLATE =
-  "Olá, {{saudacao}}! Aqui é {{operador}}. Vi a {{empresa}} aqui em {{cidade}} e montei uma demonstração de como poderia ficar um site para vocês: {{link}}\n\nÉ só uma prévia, sem compromisso. Se quiser, te explico como funciona. Caso prefira não receber mensagens, é só responder SAIR.";
+export const DEFAULT_OUTREACH_TEMPLATE = t("pt-BR", "outreachTemplate");
 
 export function defaultOrgSettings(): OrgSettings {
   return {

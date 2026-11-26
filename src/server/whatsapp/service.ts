@@ -28,13 +28,13 @@ import { transition, automationMaySpeak } from "../handoff";
 import { shouldNegotiate } from "../agents/negotiator";
 import { agentSettings, FILTER_SUPPRESSED } from "@/lib/agents";
 import { phoneFromJid, formatPhone, phoneVariants } from "@/lib/phone";
-import { marketOf } from "@/lib/markets";
+import { marketOf, type Lang } from "@/lib/markets";
+import { greetingFor, t, type MsgKey } from "@/lib/i18n";
 import { isDemoInstance } from "@/lib/demo";
 import { INTENT_LABEL } from "@/lib/labels";
 import { EvolutionClient, EvolutionError, extractText, resolveJid, STATUS_MAP, type EvolutionWebhook, type UpsertData } from "./evolution";
 import {
   effectiveDailyLimit,
-  greeting,
   inBusinessHours,
   localHour,
   localDayKey,
@@ -107,6 +107,31 @@ export async function isSuppressed(orgId: string, phoneE164: string) {
 
 export type QueueResult = { ok: true; messageId: string } | { ok: false; reason: string };
 
+type LeadMsgInput = { country: string | null; city: string | null; name: string; link: string; operator?: string };
+
+/** Idioma e fuso do lead, pelo país da empresa. */
+function leadLocale(country: string | null | undefined): { lang: Lang; tz: string } {
+  const m = marketOf(country);
+  return { lang: m.lang, tz: m.tz };
+}
+
+/**
+ * Corpo da abordagem ou do follow-up, no idioma do lead. O texto próprio da organização vale só para
+ * pt-BR (é escrito nesse idioma); os demais idiomas usam o texto padrão do idioma.
+ */
+function outreachBody(kind: "outreach" | "followup", settings: OrgSettings, input: LeadMsgInput, now = new Date()) {
+  const { lang, tz } = leadLocale(input.country);
+  const vars = {
+    saudacao: greetingFor(lang, localHour(now, tz)),
+    empresa: input.name,
+    cidade: input.city ?? t(lang, "fallbackCity"),
+    link: input.link,
+    operador: input.operator ?? t(lang, "fallbackOperator"),
+  };
+  if (kind === "followup") return t(lang, "followUp", vars);
+  return lang === "pt-BR" ? renderTemplate(settings.outreachTemplate, vars) : t(lang, "outreachTemplate", vars);
+}
+
 /** The first-contact text for a lead, as it would be sent (used by "Copiar mensagem"). */
 export async function outreachText(orgId: string, leadId: string, actorName?: string) {
   const [row] = await db
@@ -118,13 +143,7 @@ export async function outreachText(orgId: string, leadId: string, actorName?: st
   const [site] = await db.select().from(websites).where(eq(websites.leadId, leadId)).orderBy(desc(websites.createdAt)).limit(1);
   if (!site) return null;
   const settings = await getOrgSettings(orgId);
-  return renderTemplate(settings.outreachTemplate, {
-    saudacao: greeting(new Date()),
-    empresa: row.business.name,
-    cidade: row.business.city ?? "sua cidade",
-    link: previewUrl(site),
-    operador: actorName?.split(" ")[0] ?? "a equipe",
-  });
+  return outreachBody("outreach", settings, { country: row.business.country, city: row.business.city, name: row.business.name, link: previewUrl(site), operator: actorName?.split(" ")[0] });
 }
 
 /** Queues the first contact (or the single follow-up) for a lead, enforcing eligibility rules. */
@@ -173,22 +192,12 @@ export async function queueOutreach(orgId: string, leadId: string, actorId: stri
   const instance = await pickInstance(orgId);
   if (!instance) return { ok: false, reason: "Nenhum número de WhatsApp conectado" };
 
-  let operator = "a equipe";
+  let operator: string | undefined;
   if (actorId) {
     const [u] = await db.select({ name: users.name }).from(users).where(eq(users.id, actorId));
     if (u) operator = u.name.split(" ")[0]!;
   }
-  const vars = {
-    saudacao: greeting(new Date()),
-    empresa: business.name,
-    cidade: business.city ?? "sua cidade",
-    link: previewUrl(site!),
-    operador: operator,
-  };
-  const body =
-    kind === "outreach"
-      ? renderTemplate(settings.outreachTemplate, vars)
-      : renderTemplate("Oi, {{saudacao}}! Conseguiu ver a demonstração do site da {{empresa}}? {{link}}\n\nSe não fizer sentido agora, sem problemas — é só responder SAIR que não envio mais nada.", vars);
+  const body = outreachBody(kind, settings, { country: business.country, city: business.city, name: business.name, link: previewUrl(site!), operator });
 
   const conv = await ensureConversation(orgId, instance.id, phone!, { leadId, contactName: business.name });
   const [msg] = await db
@@ -232,22 +241,15 @@ export async function queueReply(
   return { ok: true, messageId: msg!.id };
 }
 
-const HOLDING_TEXT: Record<string, string> = {
-  price_request: "Oi! Já vou te passar os valores certinhos.",
-  purchase_intent: "Que ótimo! Já vou te chamar para acertarmos os detalhes.",
-  negotiation: "Entendi! Já te respondo sobre isso.",
-  demo_request: "Claro! Já te mostro.",
-  initial_interest: "Que bom que gostou! Já te explico como funciona.",
-  human_requested: "Claro! Já falo com você.",
-};
+const HOLDING_INTENTS = ["price_request", "purchase_intent", "negotiation", "demo_request", "initial_interest", "human_requested"];
 
-/** Text of the holding reply: promises a human answer, never a price or a deadline it can't keep. */
-export function holdingText(intent: string, now: Date, settings: { businessHoursStart: number; businessHoursEnd: number }, tz?: string) {
-  const base = HOLDING_TEXT[intent] ?? "Recebi sua mensagem! Já te respondo.";
-  if (inBusinessHours(now, settings.businessHoursStart, settings.businessHoursEnd, tz)) return `${base} Só um instante.`;
+/** Text of the holding reply, in the lead's language: promises a human answer, never a price or a deadline it can't keep. */
+export function holdingText(intent: string, now: Date, settings: { businessHoursStart: number; businessHoursEnd: number }, tz?: string, lang: Lang = "pt-BR") {
+  const base = HOLDING_INTENTS.includes(intent) ? t(lang, `holding.${intent}` as MsgKey) : t(lang, "holding");
+  if (inBusinessHours(now, settings.businessHoursStart, settings.businessHoursEnd, tz)) return `${base} ${t(lang, "holdingNow")}`;
   const open = nextBusinessOpening(now, settings.businessHoursStart, settings.businessHoursEnd, tz);
   const sameOrNextDay = open.getTime() - now.getTime() < 30 * 3600_000;
-  return `${base} Te respondo ${sameOrNextDay ? "logo cedo" : "na segunda logo cedo"}, tudo bem?`;
+  return `${base} ${t(lang, sameOrNextDay ? "holdingNextDay" : "holdingMonday")}`;
 }
 
 /** Country of the business behind a conversation's lead (BR when there is none). */
@@ -274,10 +276,10 @@ export async function queueHoldingReply(orgId: string, conversationId: string, i
   if (recent.length) return null;
   const minutes = Math.max(0, Math.min(120, settings.holdingReplyAfterMinutes ?? 5));
   const sendAt = new Date(now.getTime() + minutes * 60_000);
-  const tz = marketOf(await leadCountry(orgId, conversationId)).tz;
+  const market = marketOf(await leadCountry(orgId, conversationId));
   const [msg] = await db
     .insert(messages)
-    .values({ orgId, conversationId, direction: "out", author: "ai", kind: "holding", body: holdingText(intent, sendAt, settings, tz), status: "queued" })
+    .values({ orgId, conversationId, direction: "out", author: "ai", kind: "holding", body: holdingText(intent, sendAt, settings, market.tz, market.lang), status: "queued" })
     .returning({ id: messages.id });
   await enqueue(QUEUES.outbound, "send", { messageId: msg!.id }, { jobId: `msg-${msg!.id}`, delay: minutes * 60_000, attempts: 6 });
   return msg!.id;
@@ -605,7 +607,8 @@ async function handleUpsert(inst: typeof whatsappInstances.$inferSelect, d: Upse
     .where(eq(messages.conversationId, conv.id))
     .orderBy(asc(messages.createdAt))
     .limit(30);
-  const c = await classifyMessage(orgId, text, history.slice(0, -1), settings.classifierConfidenceThreshold, fetchImpl);
+  const leadLang = marketOf(await leadCountry(orgId, conv.id)).lang;
+  const c = await classifyMessage(orgId, text, history.slice(0, -1), settings.classifierConfidenceThreshold, fetchImpl, leadLang);
   await db.insert(intentClassifications).values({
     orgId,
     messageId: msg.id,
@@ -634,7 +637,7 @@ async function handleUpsert(inst: typeof whatsappInstances.$inferSelect, d: Upse
     await db.update(messages).set({ status: "canceled", error: "Opt-out" }).where(and(eq(messages.conversationId, conv.id), eq(messages.status, "queued")));
     if (effectiveLeadId) await setStage(orgId, effectiveLeadId, "do_not_contact");
     await transition(orgId, conv.id, "RESOLVED", "Opt-out solicitado");
-    await queueReply(orgId, conv.id, "Tudo certo, não enviaremos mais mensagens. Obrigado e desculpe o incômodo!", "system", null);
+    await queueReply(orgId, conv.id, t(leadLang, "optOutAck"), "system", null);
     return;
   }
 

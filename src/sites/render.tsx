@@ -4,6 +4,8 @@ import { SiteMotion } from "./motion";
 import { formatPhone } from "@/lib/phone";
 import { fillPlaceholders } from "@/server/ai/sitedesign";
 import { fontHrefs } from "./font-pairings";
+import { allLangs, hoursText, t as i18n, themeText, type SiteKey } from "@/lib/i18n";
+import type { Lang } from "@/lib/markets";
 
 type Props = { content: SiteContent; template: TemplateId; accent: string; demo: boolean; demoNote?: string };
 
@@ -31,26 +33,26 @@ export function jsonLd(c: SiteContent) {
     telephone: c.contact.phone ? `+${c.contact.phone}` : undefined,
     email: c.contact.email,
     address: c.contact.address
-      ? { "@type": "PostalAddress", streetAddress: c.contact.address, addressLocality: c.contact.city, addressRegion: c.contact.state, addressCountry: "BR" }
+      ? { "@type": "PostalAddress", streetAddress: c.contact.address, addressLocality: c.contact.city, addressRegion: c.contact.state, addressCountry: c.country ?? "BR" }
       : undefined,
     geo: c.contact.lat && c.contact.lng ? { "@type": "GeoCoordinates", latitude: c.contact.lat, longitude: c.contact.lng } : undefined,
     sameAs: c.contact.instagram ? [`https://instagram.com/${c.contact.instagram}`] : undefined,
   };
 }
 
-/** "Mo-Fr 11:00-15:00; Sa 11:00-16:00" (OpenStreetMap) → "Seg a Sex 11h–15h · Sáb 11h–16h". Human text passes through. */
-export function humanHours(raw: string) {
-  const days: Record<string, string> = { Mo: "Seg", Tu: "Ter", We: "Qua", Th: "Qui", Fr: "Sex", Sa: "Sáb", Su: "Dom", PH: "Feriados" };
+/** "Mo-Fr 11:00-15:00; Sa 11:00-16:00" (OpenStreetMap) → "Seg a Sex 11h–15h · Sáb 11h–16h" (no idioma do site). Human text passes through. */
+export function humanHours(raw: string, lang: Lang = "pt-BR") {
+  const h = hoursText(lang);
   if (!/\b(Mo|Tu|We|Th|Fr|Sa|Su|PH)\b|\d{2}:\d{2}/.test(raw)) return raw;
   return raw
     .split(/\s*;\s*/)
     .map((part) =>
       part
-        .replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su|PH)\b/g, (d) => days[d]!)
-        .replace(/([A-Za-zá]{3})-([A-Za-zá]{3})/g, "$1 a $2")
-        .replace(/(\d{2}):(\d{2})/g, (_, h: string, m: string) => `${Number(h)}h${m === "00" ? "" : m}`)
-        .replace(/(\dh\d*)-(\d)/g, "$1–$2")
-        .replace(/\boff\b/i, "fechado"),
+        .replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su|PH)\b/g, (d) => h.days[d]!)
+        .replace(/([A-Za-zá-ú]{3,})-([A-Za-zá-ú]{3,})/g, `$1 ${h.to} $2`)
+        .replace(/(\d{2}):(\d{2})/g, (_, hh: string, m: string) => h.clock(Number(hh), m))
+        .replace(/(\d)(?:h\d*|:\d\d| ?[ap]m)?-(\d)/g, (m) => m.replace("-", h.range))
+        .replace(/\boff\b/i, h.closed),
     )
     .join(" · ");
 }
@@ -63,8 +65,9 @@ function monogram(name: string) {
 }
 
 // Auto-generated items that only repeat the contact info: the layout already shows those facts.
-const AUTO_FAQ = new Set(["Onde fica?", "Qual o horário de atendimento?", "Como entro em contato?"]);
-const AUTO_HL = new Set(["Atendimento pelo WhatsApp", "Fácil de encontrar", "Horário de funcionamento", "Acompanhe no Instagram"]);
+const union = (keys: SiteKey[]) => new Set(keys.flatMap((k) => [...allLangs(k)]));
+const AUTO_FAQ = union(["autoFaqWhere", "autoFaqHours", "autoFaqContact"]);
+const AUTO_HL = union(["autoHlWhatsapp", "autoHlFind", "autoHlHours", "autoHlInstagram"]);
 
 function css(t: Theme, a: string) {
   const [r, g, b] = hexToRgb(a);
@@ -254,8 +257,8 @@ const PIN = (
 );
 
 /** A circular brand seal (name around the edge, monogram in the middle): reads as identity, not clip-art. */
-function Seal({ name, place, accent, ink }: { name: string; place: string; accent: string; ink: string }) {
-  const ring = `${name} · ${place || "Desde sempre no bairro"} · `.toUpperCase();
+function Seal({ name, place, accent, ink, fallback }: { name: string; place: string; accent: string; ink: string; fallback: string }) {
+  const ring = `${name} · ${place || fallback} · `.toUpperCase();
   const fs = Math.max(9, Math.min(15, 470 / (ring.length * 0.66)));
   return (
     <svg className="seal" viewBox="0 0 200 200" role="img" aria-label={name}>
@@ -302,12 +305,18 @@ export function activeLogo(c: SiteContent) {
 const LOGO_CSS = `.vd-logo{text-transform:none;letter-spacing:normal;display:inline-flex;align-items:center;line-height:0}.vd-logo svg{height:clamp(30px,3.2vw,44px);width:auto;max-width:min(260px,52vw);display:block;overflow:visible}.vd-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}`;
 
 /** Renders the AI design when there is one, otherwise the niche template. */
+/** O idioma do site vai no atributo lang de um invólucro: o <html> é do layout raiz, em pt-BR. */
 export function Site(props: Props) {
-  return props.content.ai ? <AiSiteRender content={props.content} demo={props.demo} demoNote={props.demoNote} /> : <SiteRender {...props} />;
+  return (
+    <div lang={props.content.lang ?? "pt-BR"} style={{ display: "contents" }}>
+      {props.content.ai ? <AiSiteRender content={props.content} demo={props.demo} demoNote={props.demoNote} /> : <SiteRender {...props} />}
+    </div>
+  );
 }
 
 export function AiSiteRender({ content: c, demo, demoNote }: { content: SiteContent; demo: boolean; demoNote?: string }) {
   const ai = c.ai!;
+  const lang = c.lang ?? "pt-BR";
   const m = mapUrls(c);
   const html = fillPlaceholders(ai.html, {
     whatsapp: c.contact.whatsapp,
@@ -319,6 +328,7 @@ export function AiSiteRender({ content: c, demo, demoNote }: { content: SiteCont
     name: c.businessName,
     images: ai.images,
     fallbackColor: ai.palette?.[1],
+    lang,
   });
   const logo = activeLogo(c);
   const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;");
@@ -334,12 +344,12 @@ export function AiSiteRender({ content: c, demo, demoNote }: { content: SiteCont
       {fontHrefs([...ai.fonts, ...(logo ? c.logo!.fonts : [])]).map((href) => <link key={href} rel="stylesheet" href={href} />)}
       <style dangerouslySetInnerHTML={{ __html: `html,body{margin:0;padding:0}.vai{min-height:100vh;overflow-x:clip}.vai *,.vai *::before,.vai *::after{box-sizing:border-box}.vai img{max-width:100%}#vd-demo{position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:2147483000;background:rgba(20,23,26,.82)!important;color:#d7dbe0!important;font:500 11.5px/1.3 system-ui,sans-serif!important;padding:6px 12px!important;margin:0!important;border-radius:999px;backdrop-filter:blur(8px);white-space:nowrap;pointer-events:none;max-width:calc(100vw - 24px);overflow:hidden;text-overflow:ellipsis}#vd-demo b{color:#fff;font-weight:600}@media(max-width:560px){#vd-demo{top:auto;bottom:84px}}${LOGO_CSS}` }} />
       {demo && (
-        <p id="vd-demo" role="note"><b>Prévia de demonstração</b> · não é o site oficial{demoNote ? ` · ${demoNote}` : ""}</p>
+        <p id="vd-demo" role="note"><b>{i18n(lang, "demoTitle")}</b> · {i18n(lang, "demoShort")}{demoNote ? ` · ${demoNote}` : ""}</p>
       )}
       <div className="vai" dangerouslySetInnerHTML={{ __html: withLogo }} />
       {ai.photoCredits?.length ? (
         <p style={{ margin: 0, padding: "10px 16px", textAlign: "center", font: "400 11px/1.4 system-ui,sans-serif", color: "#8a8f98", background: "#111316" }}>
-          Fotos: {ai.photoCredits.slice(0, 4).join(", ")} · Google Maps
+          {i18n(lang, "photos")}: {ai.photoCredits.slice(0, 4).join(", ")} · Google Maps
         </p>
       ) : null}
       <SiteMotion root=".vai" />
@@ -351,8 +361,10 @@ export function SiteRender({ content: c, template, accent, demo, demoNote }: Pro
   const t = THEMES[template] ?? THEMES.services;
   const a = /^#[0-9a-f]{6}$/i.test(accent) ? accent : t.accent;
   const tplLogo = activeLogo(c);
-  const sec = { ...t.defaults, ...(c.sections ?? {}) };
-  const hello = "Olá! Vi o site de vocês e gostaria de mais informações.";
+  const lang = c.lang ?? "pt-BR";
+  const tr = (k: SiteKey, vars?: Record<string, string>) => i18n(lang, k, vars);
+  const sec = { ...themeText(lang, template), ...(c.sections ?? {}) };
+  const hello = tr("waHello");
   const wa = waLink(c.contact.whatsapp, hello);
   const place = [c.contact.city, c.contact.state].filter(Boolean).join(" - ");
   const fullAddress = c.contact.address ? `${c.contact.address}${place && !c.contact.address.includes(c.contact.city ?? "§") ? `, ${place}` : ""}` : undefined;
@@ -365,7 +377,7 @@ export function SiteRender({ content: c, template, accent, demo, demoNote }: Pro
   const mapsLink = fullAddress || (c.contact.lat && c.contact.lng)
     ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(c.contact.lat && c.contact.lng && !fullAddress ? `${c.contact.lat},${c.contact.lng}` : `${c.businessName} ${fullAddress}`)}`
     : undefined;
-  const hours = c.contact.openingHours ? humanHours(c.contact.openingHours) : undefined;
+  const hours = c.contact.openingHours ? humanHours(c.contact.openingHours, lang) : undefined;
   const services = c.services.filter((s) => s.name.trim()).slice(0, 10);
   const real = (c.placePhotos ?? []).filter((p) => /^\/api\/places\/photo\?/.test(p.url));
   const cover = c.coverImage && /^https:\/\//.test(c.coverImage) ? c.coverImage : real[0]?.url;
@@ -377,15 +389,18 @@ export function SiteRender({ content: c, template, accent, demo, demoNote }: Pro
   const aboutHeading = c.heroTitle && c.heroTitle.trim() !== c.businessName.trim() ? c.heroTitle : sec.aboutTitle;
   const dark = isDark(t.heroBg) && !cover;
   const ink = inkOn(a);
-  const itemHref = (name: string) => waLink(c.contact.whatsapp, `Olá! Vi o site de vocês. ${t.itemCta === "Pedir" ? "Quero pedir" : t.itemCta === "Orçar" ? "Quero um orçamento de" : t.itemCta === "Agendar" ? "Quero agendar" : "Quero saber mais sobre"}: ${name}`);
+  // O tema guarda o verbo do botão em pt-BR; aqui ele vira a chave do texto no idioma do site.
+  const itemKind = ({ Pedir: "Order", Orçar: "Quote", Agendar: "Book" } as Record<string, string>)[t.itemCta] ?? "Other";
+  const itemLabel = tr(`item${itemKind}` as SiteKey);
+  const itemHref = (name: string) => waLink(c.contact.whatsapp, `${tr("waPrefix")} ${tr(`wa${itemKind}` as SiteKey)}: ${name}`);
 
   const facts = [
-    hours && { k: "Horário", v: <span>{hours}</span> },
-    fullAddress && { k: "Endereço", v: mapsLink ? <a href={mapsLink} target="_blank" rel="noopener">{c.contact.address}</a> : <span>{c.contact.address}</span> },
+    hours && { k: tr("hours"), v: <span>{hours}</span> },
+    fullAddress && { k: tr("address"), v: mapsLink ? <a href={mapsLink} target="_blank" rel="noopener">{c.contact.address}</a> : <span>{c.contact.address}</span> },
     c.contact.whatsapp
-      ? { k: "WhatsApp", v: <a href={wa} target="_blank" rel="noopener">{formatPhone(c.contact.whatsapp)}</a> }
-      : c.contact.phone && { k: "Telefone", v: <a href={`tel:+${c.contact.phone}`}>{formatPhone(c.contact.phone)}</a> },
-    !hours && c.contact.instagram && { k: "Instagram", v: <a href={`https://instagram.com/${c.contact.instagram}`} target="_blank" rel="noopener">@{c.contact.instagram}</a> },
+      ? { k: tr("whatsapp"), v: <a href={wa} target="_blank" rel="noopener">{formatPhone(c.contact.whatsapp)}</a> }
+      : c.contact.phone && { k: tr("phone"), v: <a href={`tel:+${c.contact.phone}`}>{formatPhone(c.contact.phone)}</a> },
+    !hours && c.contact.instagram && { k: tr("instagram"), v: <a href={`https://instagram.com/${c.contact.instagram}`} target="_blank" rel="noopener">@{c.contact.instagram}</a> },
   ].filter(Boolean) as { k: string; v: React.ReactNode }[];
 
   // Few items read better as large tiles; long lists as an editorial list.
@@ -397,7 +412,7 @@ export function SiteRender({ content: c, template, accent, demo, demoNote }: Pro
       <style dangerouslySetInnerHTML={{ __html: css(t, a) + LOGO_CSS }} />
       {demo && (
         <div className="demo" role="note">
-          <b>Prévia de demonstração.</b> Não é o site oficial do estabelecimento.{demoNote ? ` ${demoNote}` : ""}
+          <b>{tr("demoTitle")}.</b> {tr("demoBanner")}{demoNote ? ` ${demoNote}` : ""}
         </div>
       )}
 
@@ -413,10 +428,10 @@ export function SiteRender({ content: c, template, accent, demo, demoNote }: Pro
               c.businessName
             )}
           </a>
-          <nav className="nav" aria-label="Seções">
+          <nav className="nav" aria-label={tr("navLabel")}>
             <a href="#sobre">{sec.aboutTitle}</a>
             {services.length > 0 && <a href="#servicos">{sec.servicesTitle}</a>}
-            <a href="#visite">{fullAddress ? "Como chegar" : "Contato"}</a>
+            <a href="#visite">{fullAddress ? tr("howToGet") : tr("contact")}</a>
           </nav>
           {wa && <a className="btn sm" href={wa} target="_blank" rel="noopener">{c.ctaLabel}</a>}
         </div>
@@ -434,11 +449,11 @@ export function SiteRender({ content: c, template, accent, demo, demoNote }: Pro
               {services.length > 0 ? (
                 <a className="btn line" href="#servicos">{sec.servicesTitle}</a>
               ) : mapsLink ? (
-                <a className="btn line" href={mapsLink} target="_blank" rel="noopener">{PIN}Como chegar</a>
+                <a className="btn line" href={mapsLink} target="_blank" rel="noopener">{PIN}{tr("howToGet")}</a>
               ) : null}
             </div>
           </div>
-          {!cover && <div className="in3" style={{ display: "contents" }}><Seal name={c.businessName} place={[c.contact.city, c.contact.state].filter(Boolean).join(" · ")} accent={a} ink={ink} /></div>}
+          {!cover && <div className="in3" style={{ display: "contents" }}><Seal name={c.businessName} place={[c.contact.city, c.contact.state].filter(Boolean).join(" · ")} accent={a} ink={ink} fallback={tr("sealFallback")} /></div>}
         </div>
         {facts.length > 0 && (
           <div className="facts in4">
@@ -467,7 +482,7 @@ export function SiteRender({ content: c, template, accent, demo, demoNote }: Pro
               </ul>
             )}
             {c.contact.instagram && (
-              <a className="ig" href={`https://instagram.com/${c.contact.instagram}`} target="_blank" rel="noopener">@{c.contact.instagram} no Instagram</a>
+              <a className="ig" href={`https://instagram.com/${c.contact.instagram}`} target="_blank" rel="noopener">@{c.contact.instagram} {tr("onInstagram")}</a>
             )}
           </div>
         </div>
@@ -488,7 +503,7 @@ export function SiteRender({ content: c, template, accent, demo, demoNote }: Pro
                     <>
                       <h3>{s.name}</h3>
                       {s.description && <p>{s.description}</p>}
-                      {href && <span className="go">{t.itemCta} {ARROW}</span>}
+                      {href && <span className="go">{itemLabel} {ARROW}</span>}
                     </>
                   );
                   return href ? (
@@ -506,7 +521,7 @@ export function SiteRender({ content: c, template, accent, demo, demoNote }: Pro
                     <>
                       <h3>{s.name}</h3>
                       {s.description && <p>{s.description}</p>}
-                      {href && <span className="go">{t.itemCta} {ARROW}</span>}
+                      {href && <span className="go">{itemLabel} {ARROW}</span>}
                     </>
                   );
                   return (
@@ -524,7 +539,7 @@ export function SiteRender({ content: c, template, accent, demo, demoNote }: Pro
       {gallery.length > 0 && (
         <section className="blk" style={{ paddingBottom: 0 }}>
           <div className="wrap gal">
-            {gallery.map((src, i) => <img key={src} className={`rv d${(i % 4) + 1}`} src={src} alt={`${c.businessName}, foto ${i + 1}`} loading="lazy" />)}
+            {gallery.map((src, i) => <img key={src} className={`rv d${(i % 4) + 1}`} src={src} alt={`${c.businessName}, ${tr("photo")} ${i + 1}`} loading="lazy" />)}
           </div>
         </section>
       )}
@@ -532,30 +547,30 @@ export function SiteRender({ content: c, template, accent, demo, demoNote }: Pro
       <section className="blk" id="visite">
         <div className="wrap visit">
           <div className="rv">
-            <p className="kicker"><i aria-hidden />{fullAddress ? "Visite" : "Contato"}</p>
-            <h2>{fullAddress ? "Como chegar" : "Fale com a gente"}</h2>
+            <p className="kicker"><i aria-hidden />{fullAddress ? tr("visit") : tr("contact")}</p>
+            <h2>{fullAddress ? tr("howToGet") : tr("talkToUs")}</h2>
             <ul className="kv">
-              {fullAddress && <li><b>Endereço</b>{mapsLink ? <a href={mapsLink} target="_blank" rel="noopener">{fullAddress}</a> : fullAddress}</li>}
-              {hours && <li><b>Horário</b><span>{hours}</span></li>}
-              {c.contact.whatsapp && <li><b>WhatsApp</b><a href={wa} target="_blank" rel="noopener">{formatPhone(c.contact.whatsapp)}</a></li>}
-              {!c.contact.whatsapp && c.contact.phone && <li><b>Telefone</b><a href={`tel:+${c.contact.phone}`}>{formatPhone(c.contact.phone)}</a></li>}
-              {c.contact.instagram && <li><b>Instagram</b><a href={`https://instagram.com/${c.contact.instagram}`} target="_blank" rel="noopener">@{c.contact.instagram}</a></li>}
-              {c.contact.email && <li><b>E-mail</b><a href={`mailto:${c.contact.email}`}>{c.contact.email}</a></li>}
+              {fullAddress && <li><b>{tr("address")}</b>{mapsLink ? <a href={mapsLink} target="_blank" rel="noopener">{fullAddress}</a> : fullAddress}</li>}
+              {hours && <li><b>{tr("hours")}</b><span>{hours}</span></li>}
+              {c.contact.whatsapp && <li><b>{tr("whatsapp")}</b><a href={wa} target="_blank" rel="noopener">{formatPhone(c.contact.whatsapp)}</a></li>}
+              {!c.contact.whatsapp && c.contact.phone && <li><b>{tr("phone")}</b><a href={`tel:+${c.contact.phone}`}>{formatPhone(c.contact.phone)}</a></li>}
+              {c.contact.instagram && <li><b>{tr("instagram")}</b><a href={`https://instagram.com/${c.contact.instagram}`} target="_blank" rel="noopener">@{c.contact.instagram}</a></li>}
+              {c.contact.email && <li><b>{tr("email")}</b><a href={`mailto:${c.contact.email}`}>{c.contact.email}</a></li>}
             </ul>
             <div className="ctas" style={{ marginTop: 32 }}>
-              {mapsLink && <a className="btn line" href={mapsLink} target="_blank" rel="noopener">{PIN}Abrir no mapa</a>}
+              {mapsLink && <a className="btn line" href={mapsLink} target="_blank" rel="noopener">{PIN}{tr("openMap")}</a>}
               {wa && <a className="btn" href={wa} target="_blank" rel="noopener">{WA_ICON}{c.ctaLabel}</a>}
             </div>
           </div>
-          {mapSrc && <iframe className="map rv d1" src={mapSrc} title={`Mapa: ${c.businessName}`} loading="lazy" />}
+          {mapSrc && <iframe className="map rv d1" src={mapSrc} title={`${tr("map")}: ${c.businessName}`} loading="lazy" />}
         </div>
       </section>
 
       {faq.length > 0 && (
         <section className="blk" style={{ paddingTop: 0 }}>
           <div className="wrap" style={{ maxWidth: 880 }}>
-            <p className="kicker rv"><i aria-hidden />Dúvidas</p>
-            <h2 className="rv" style={{ marginBottom: 24 }}>Perguntas frequentes</h2>
+            <p className="kicker rv"><i aria-hidden />{tr("faqKicker")}</p>
+            <h2 className="rv" style={{ marginBottom: 24 }}>{tr("faqTitle")}</h2>
             {faq.map((f) => (
               <details key={f.question} className="rv"><summary>{f.question}</summary><p>{f.answer}</p></details>
             ))}
@@ -580,14 +595,14 @@ export function SiteRender({ content: c, template, accent, demo, demoNote }: Pro
           <div className="mark">{c.businessName}</div>
           <div className="meta">
             <span>{[c.contact.address, place].filter(Boolean).join(" · ")}</span>
-            <span>{credits.length ? `Fotos: ${credits.join(", ")} · Google Maps · ` : ""}© {new Date().getFullYear()}</span>
+            <span>{credits.length ? `${tr("photos")}: ${credits.join(", ")} · Google Maps · ` : ""}© {new Date().getFullYear()}</span>
           </div>
         </div>
       </footer>
 
       {wa && (
         <>
-          <a className="fab" href={wa} target="_blank" rel="noopener" aria-label="Falar no WhatsApp">{WA_ICON}</a>
+          <a className="fab" href={wa} target="_blank" rel="noopener" aria-label={tr("fabLabel")}>{WA_ICON}</a>
           <a className="bar" href={wa} target="_blank" rel="noopener">{WA_ICON}{c.ctaLabel}</a>
         </>
       )}
