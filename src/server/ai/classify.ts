@@ -42,7 +42,7 @@ const STOP_RE = new RegExp(
     String.raw`\bpare\b\W*(por favor|pf|pfv)?\W*$|\b(quero|queria|favor) (parar|sair)\W*$`,
     String.raw`\bsair (da|dessa|desta) (sua )?lista|\bme (tira|tire|retira|retire|remove|remova|exclui|exclua) (da|dessa|desta|do|dos) (sua |seu |seus )?(lista|contatos|cadastro)`,
     // "remove meu número" é opt-out; "remove meu telefone do rodapé/site" é pedido de edição do site.
-    String.raw`\b(me (remove|remova|exclui|exclua))\W*$|\b(remov|tir|retir|exclu)\w* (o )?(meu|este|esse|nosso) (numero|contato|telefone|whats\w*) (da|dessa|desta|do|dos) (sua |seu |seus )?(lista|contatos|cadastro)`,
+    String.raw`\bme (remove|remova|exclui|exclua|tira|tire)( daqui)?\W*(por favor|pf|pfv)?\W*$|^\W*(\w+\W+)?pode parar[^\w?]*$|\b(remov|tir|retir|exclu)\w* (o )?(meu|este|esse|nosso) (numero|contato|telefone|whats\w*) (da|dessa|desta|do|dos) (sua |seu |seus )?(lista|contatos|cadastro)`,
     String.raw`\bremov\w* (o )?(meu|este|esse|nosso) (numero|contato|telefone|whats\w*)\b(?! (d[oa]s?|n[oa]s?|de|em) (\w+ )?(rodape|site|pagina|foto|banner|logo|texto|cor|cabecalho|menu|topo|anuncio|perfil|instagram)\b)`,
     String.raw`\b(stop|descadastr|nao (me )?(mande|envie|chame)|nao quero (mais )?(receber|mensage)|denunci|vou (te |lhe )?bloque)`,
     String.raw`^\W*(cancelar|cancel|baja|stop|unsubscribe|sair|parar|pare|spam|bloquear|bloqueado|bloqueei|no more messages)\W*(por favor|porfa|pls|please)?\W*$`,

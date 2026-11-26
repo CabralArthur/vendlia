@@ -102,6 +102,14 @@ describe("opt-out pt-BR: remover dado do site não é pedido de parar", () => {
       expect(classifyByRules(x).intent, x).toBe("stop_request");
     }
   });
+  it("pode parar e me remove daqui são pedido de parar", () => {
+    for (const x of ["pode parar", "Pode parar.", "ok, pode parar", "me remove daqui", "me tira daqui por favor"]) {
+      expect(classifyByRules(x).intent, x).toBe("stop_request");
+    }
+    for (const x of ["o site pode parar?", "a música do site pode parar de tocar?"]) {
+      expect(classifyByRules(x).intent, x).not.toBe("stop_request");
+    }
+  });
 });
 
 describe("connectors", () => {
