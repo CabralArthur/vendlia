@@ -135,6 +135,7 @@ describe("validateNegotiation em outras moedas", () => {
     expect(validateNegotiation(dec({ reply: "Sale en US$ 450" }), { ...usd, lang: "es" })).toMatchObject({ ok: true });
     expect(validateNegotiation(dec({ reply: "450 dollars" }), usd)).toMatchObject({ ok: true });
     expect(validateNegotiation(dec({ reply: "Son 450 dólares" }), { ...usd, lang: "es" })).toMatchObject({ ok: true });
+    expect(validateNegotiation(dec({ reply: "Son 450 dólar" }), { ...usd, lang: "es" })).toMatchObject({ ok: true });
     expect(validateNegotiation(dec({ reply: "I can do $300" }), usd)).toEqual({ ok: false, escalate: "Valor não autorizado na resposta" });
     expect(validateNegotiation(dec({ reply: "Only 300 dollars" }), usd)).toEqual({ ok: false, escalate: "Valor não autorizado na resposta" });
   });
@@ -165,6 +166,35 @@ describe("validateNegotiation em outras moedas", () => {
     const brl = { ...usd, currency: "BRL" as const, lang: "pt-BR" as const };
     expect(validateNegotiation(dec({ reply: "Fica US$ 450" }), brl)).toEqual({ ok: false, escalate: "Valor em outra moeda na resposta" });
     expect(validateNegotiation(dec({ reply: "Fica $450" }), brl)).toEqual({ ok: false, escalate: "Valor em outra moeda na resposta" });
+  });
+
+  it("marcadores de moeda comuns não passam batido (fix I1)", () => {
+    const es = { ...usd, list: { setupCents: 29900, monthlyCents: 2900 }, lang: "es" as const };
+    for (const reply of [
+      "U$S 100", "u$s100", "USD$ 100", "100 dólar", "100 dolar", "100 dls", "100 dlls", "＄100", "MX$100", "MXN 100",
+      "100 MXN", "COP 100.000", "ARS 100", "CLP 100", "S/ 100", "100 soles", "£100",
+    ]) {
+      expect(validateNegotiation(dec({ reply }), es), reply).toMatchObject({ ok: false });
+    }
+    expect(validateNegotiation(dec({ reply: "U$S 299 y U$D 29" }), es)).toMatchObject({ ok: true });
+    expect(validateNegotiation(dec({ reply: "USD$ 299 o 299 dls" }), es)).toMatchObject({ ok: true });
+    expect(validateNegotiation(dec({ reply: "MX$299" }), es)).toEqual({ ok: false, escalate: "Valor em outra moeda na resposta" });
+    expect(validateNegotiation(dec({ reply: "S/ 299" }), es)).toEqual({ ok: false, escalate: "Valor em outra moeda na resposta" });
+  });
+
+  it("R$ em qualquer caixa e RS contam como reais", () => {
+    const brl = { list: { setupCents: 49700, monthlyCents: 4900 }, maxDiscountPct: 10, currentOffer: null };
+    expect(validateNegotiation(dec({ reply: "Fica r$ 497,00" }), brl)).toMatchObject({ ok: true });
+    expect(validateNegotiation(dec({ reply: "Fica r$ 400,00" }), brl)).toEqual({ ok: false, escalate: "Valor não autorizado na resposta" });
+    expect(validateNegotiation(dec({ reply: "Fica RS 400" }), brl)).toEqual({ ok: false, escalate: "Valor não autorizado na resposta" });
+    expect(validateNegotiation(dec({ reply: "Fica R$ 299" }), { ...usd, lang: "es" })).toEqual({ ok: false, escalate: "Valor em outra moeda na resposta" });
+  });
+
+  it("$ sozinho escala para lead hispânico e passa para lead em inglês (fix I2)", () => {
+    const list = { setupCents: 29900, monthlyCents: 2900 };
+    expect(validateNegotiation(dec({ reply: "Son $299" }), { ...usd, list, lang: "es" })).toEqual({ ok: false, escalate: "Valor com $ sem indicar a moeda" });
+    expect(validateNegotiation(dec({ reply: "Son US$ 299" }), { ...usd, list, lang: "es" })).toMatchObject({ ok: true });
+    expect(validateNegotiation(dec({ reply: "It's $299" }), { ...usd, list })).toMatchObject({ ok: true });
   });
 
   it("descuento, discount e % fora de uma oferta escalam", () => {
@@ -234,9 +264,24 @@ describe("Negociador na moeda do lead (Review Focus 4)", () => {
     const ps = await db.select().from(proposals).where(eq(proposals.orgId, orgId));
     expect(ps).toHaveLength(1);
     expect(ps[0]).toMatchObject({ setupPriceCents: 26910, monthlyPriceCents: 2610, currency: "USD" });
+    const [usdProduct] = await db.select().from(products).where(and(eq(products.orgId, orgId), eq(products.currency, "USD")));
+    expect(usdProduct).toMatchObject({ name: "Site profissional", setupPriceCents: 29900, monthlyPriceCents: 2900, active: true });
+    expect(ps[0]!.productId).toBe(usdProduct!.id);
     expect(await aiMsgs()).toHaveLength(1);
     const [offerLog] = await db.select().from(agentActions).where(and(eq(agentActions.orgId, orgId), eq(agentActions.type, "offer")));
     expect(offerLog!.message).toContain("US$");
+  });
+
+  it("lead US sem nenhum produto também usa o preço padrão; ofertas seguidas não duplicam o produto", async () => {
+    const s = await negotiationSetup("US", "13055550123");
+    decision = { action: "offer", reply: "It's $299 + $29/month.", offerSetupCents: 29900, offerMonthlyCents: 2900 };
+    await negotiate(orgId, s.conversationId, s.messageId, { fetchImpl: llmFetch });
+    expect(negotiatorCalls()[0]!.user).toContain("Site profissional");
+    const [m2] = await db.insert(messages).values({ orgId, conversationId: s.conversationId, direction: "in", author: "lead", kind: "inbound", body: "ok?", status: "received" }).returning();
+    decision = { action: "offer", reply: "It's $269.10 + $26.10/month.", offerSetupCents: 26910, offerMonthlyCents: 2610 };
+    await negotiate(orgId, s.conversationId, m2!.id, { fetchImpl: llmFetch });
+    expect(await db.select().from(products).where(eq(products.orgId, orgId))).toHaveLength(1);
+    expect(await db.select().from(proposals).where(eq(proposals.orgId, orgId))).toHaveLength(2);
   });
 
   it("com produto em dólar, \"$450\" é enviado e \"$300\" escala", async () => {
@@ -265,7 +310,8 @@ describe("Negociador na moeda do lead (Review Focus 4)", () => {
     const sys = negotiatorCalls()[0]!.system;
     expect(sys).toMatch(/responda .*espanhol/i);
     expect(sys).not.toContain("cordialidade, em português do Brasil");
-    expect(sys).toContain("em US$ ou $");
+    expect(sys).toContain("Escreva sempre US$, nunca só $");
+    expect(sys).not.toContain("US$ ou $");
   });
 
   it("Fechamento: resumo em pt-BR com preço na moeda da proposta e idioma da conversa", async () => {

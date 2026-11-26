@@ -291,6 +291,29 @@ describe("Negociador ligado", () => {
     expect(prompts[0]).toContain("ok obrigado");
   });
 
+  it("produto em reais cadastrado vale mais que o preço padrão", async () => {
+    // R$ 500,00 is above the default R$ 497,00: only the org's own product allows it.
+    llm.decision = { action: "offer", reply: "Fica R$ 500,00 e R$ 50,00 por mês.", offerSetupCents: 50000, offerMonthlyCents: 5000 };
+    const m = await deliver("tem desconto?");
+    await negotiate(orgId, (await conv()).id, m.id, { fetchImpl: llmFetch });
+    const ps = await db.select().from(proposals).where(eq(proposals.orgId, orgId));
+    expect(ps[0]).toMatchObject({ productId, setupPriceCents: 50000, currency: "BRL" });
+    expect(prompts[0]).toContain("implantação R$\u00a0500,00");
+    expect(await db.select().from(products).where(eq(products.orgId, orgId))).toHaveLength(1);
+  });
+
+  it("sem produto cadastrado usa o preço padrão em reais (R$ 497 + R$ 49/mês)", async () => {
+    await db.delete(products).where(eq(products.orgId, orgId));
+    llm.decision = { action: "offer", reply: "Consigo R$ 447,30 e R$ 44,10 por mês.", offerSetupCents: 44730, offerMonthlyCents: 4410 };
+    const m = await deliver("tem desconto?");
+    await negotiate(orgId, (await conv()).id, m.id, { fetchImpl: llmFetch });
+    expect(prompts[0]).toContain("implantação R$\u00a0497,00, mensalidade R$\u00a049,00");
+    const [p] = await db.select().from(products).where(eq(products.orgId, orgId));
+    expect(p).toMatchObject({ name: "Site profissional", description: "Site profissional com domínio, hospedagem e suporte.", features: [], currency: "BRL", setupPriceCents: 49700, monthlyPriceCents: 4900 });
+    const ps = await db.select().from(proposals).where(eq(proposals.orgId, orgId));
+    expect(ps[0]).toMatchObject({ productId: p!.id, setupPriceCents: 44730, monthlyPriceCents: 4410, currency: "BRL" });
+  });
+
   it("nova oferta cancela a anterior", async () => {
     llm.decision = { action: "offer", reply: "Fica R$ 480,00.", offerSetupCents: 48000, offerMonthlyCents: 5000 };
     const m1 = await deliver("tem desconto?");

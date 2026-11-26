@@ -27,7 +27,7 @@ export async function runResearcher(ctx: AgentCtx, fetchImpl?: typeof fetch): Pr
 
   let candidates: SearchSuggestion[];
   if (worldwide && markets.length) {
-    const sug = await suggestSearches(ctx.orgId, { markets }, fetchImpl);
+    const sug = await suggestSearches(ctx.orgId, { markets, ...(region ? { ...region, country: "BR" as const } : {}) }, fetchImpl);
     // Without AI: each enabled market's default city, alternating markets so every one gets searched.
     candidates = sug.data
       ? sug.data.items
