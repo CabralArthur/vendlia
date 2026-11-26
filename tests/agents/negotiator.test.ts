@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { and, eq } from "drizzle-orm";
-import { db, organizations, businesses, leads, contactPoints, whatsappInstances, conversations, messages, products, proposals, providerEvents, websites, agentActions } from "@/server/db";
+import { db, organizations, businesses, leads, contactPoints, suppressionList, whatsappInstances, conversations, messages, products, proposals, providerEvents, websites, agentActions } from "@/server/db";
 import { defaultOrgSettings } from "@/server/org";
 import { defaultAgentSettings } from "@/lib/agents";
 import { resetEnvCache } from "@/server/env";
@@ -39,12 +39,18 @@ describe("validateNegotiation", () => {
   it("valores de tabela, oferta atual e oferta desta decisão são aceitos no texto", () => {
     expect(validateNegotiation(dec({ reply: "Sai por R$ 500,00 e R$ 50,00/mês" }), ctx())).toMatchObject({ ok: true });
     expect(validateNegotiation(dec({ reply: "Mantemos R$ 470" }), ctx({ setupCents: 47000, monthlyCents: 5000 }))).toMatchObject({ ok: true });
-    expect(validateNegotiation(dec({ reply: "Faço por R 450,00 + R$ 45,00", action: "offer", offerSetupCents: 45000, offerMonthlyCents: 4500 }), ctx())).toMatchObject({ ok: true });
+    expect(validateNegotiation(dec({ reply: "Faço por R$\u00a0450,00 + R$ 45,00", action: "offer", offerSetupCents: 45000, offerMonthlyCents: 4500 }), ctx())).toMatchObject({ ok: true });
     expect(validateNegotiation(dec({ reply: "Fica R$ 1.234,56" }), { ...ctx(), list: { setupCents: 123456, monthlyCents: 5000 } })).toMatchObject({ ok: true });
   });
   it("promessa de prazo ou garantia escala", () => {
     expect(validateNegotiation(dec({ reply: "Entrego em 2 dias" }), ctx())).toEqual({ ok: false, escalate: "Promessa de prazo/garantia" });
     expect(validateNegotiation(dec({ reply: "Tem garantia total" }), ctx())).toEqual({ ok: false, escalate: "Promessa de prazo/garantia" });
+  });
+  it("textos do site passam pelas mesmas regras", () => {
+    expect(validateNegotiation(dec({ action: "edit_site", edits: { tagline: "Sites a partir de R$ 99,00" } }), ctx())).toEqual({ ok: false, escalate: "Valor não autorizado na resposta" });
+    expect(validateNegotiation(dec({ action: "edit_site", edits: { about: "Atendimento em 24 horas" } }), ctx())).toEqual({ ok: false, escalate: "Promessa de prazo/garantia" });
+    expect(validateNegotiation(dec({ action: "edit_site", edits: { heroSubtitle: "Satisfação garantida" } }), ctx())).toEqual({ ok: false, escalate: "Promessa de prazo/garantia" });
+    expect(validateNegotiation(dec({ action: "edit_site", edits: { heroTitle: "Corte por R$ 500,00" } }), ctx())).toMatchObject({ ok: true });
   });
   it("cor inválida é removida sem escalar", () => {
     const r = validateNegotiation(dec({ action: "edit_site", edits: { accent: "red", tagline: "Nova" } }), ctx());
@@ -62,7 +68,7 @@ let leadId: string;
 let productId: string;
 let seq = 0;
 
-type Llm = { decision?: Partial<NegotiationDecision>; status?: number };
+type Llm = { decision?: Partial<NegotiationDecision>; status?: number; intents?: Record<string, "no_reply"> };
 let llm: Llm = {};
 let prompts: string[] = [];
 
@@ -75,7 +81,8 @@ const llmFetch = (async (_url: RequestInfo | URL, init: RequestInit = {}) => {
   if (system.startsWith("Você classifica")) {
     const last = user.match(/<ultima_mensagem>\n([\s\S]*)\n<\/ultima_mensagem>/)![1]!;
     const { model: _m, ...c } = classifyByRules(last);
-    content = c;
+    const forced = llm.intents?.[last];
+    content = forced ? { ...c, intent: forced, handoffRequired: false, confidence: 0.9 } : c;
   } else if (system.includes("Negociador")) {
     prompts.push(user);
     if (llm.status) return new Response("erro", { status: llm.status });
@@ -257,11 +264,84 @@ describe("Negociador ligado", () => {
     expect((await conv()).state).toBe("HUMAN_REQUESTED");
   });
 
+  it("mensagem nova sem job (ex.: \"ok obrigado\") não deixa o lead sem resposta", async () => {
+    llm.intents = { "ok obrigado": "no_reply" };
+    const first = await deliver("quanto custa?");
+    const second = await deliver("ok obrigado");
+    expect(await job(`neg-${second.id}`)).toBeUndefined();
+    const c = await conv();
+    expect(c.state).toBe("AI_ACTIVE");
+    await negotiate(orgId, c.id, first.id, { fetchImpl: llmFetch });
+    const ai = await aiMsgs();
+    expect(ai).toHaveLength(1);
+    expect(prompts[0]).toContain("quanto custa?");
+    expect(prompts[0]).toContain("ok obrigado");
+  });
+
+  it("nova oferta cancela a anterior", async () => {
+    llm.decision = { action: "offer", reply: "Fica R$ 480,00.", offerSetupCents: 48000, offerMonthlyCents: 5000 };
+    const m1 = await deliver("tem desconto?");
+    await negotiate(orgId, (await conv()).id, m1.id, { fetchImpl: llmFetch });
+    llm.decision = { action: "offer", reply: "Consigo R$ 450,00.", offerSetupCents: 45000, offerMonthlyCents: 4500 };
+    const m2 = await deliver("faz por menos?");
+    await negotiate(orgId, (await conv()).id, m2.id, { fetchImpl: llmFetch });
+    const ps = await db.select().from(proposals).where(eq(proposals.orgId, orgId));
+    expect(ps.map((p) => [p.setupPriceCents, p.status]).sort()).toEqual([
+      [45000, "sent"],
+      [48000, "canceled"],
+    ]);
+  });
+
+  it("oferta não é registrada se a resposta não puder ser enfileirada", async () => {
+    llm.decision = { action: "offer", reply: "Consigo R$ 450,00.", offerSetupCents: 45000, offerMonthlyCents: 4500 };
+    const m = await deliver("tem desconto?");
+    await db.insert(suppressionList).values({ orgId, value: PHONE, reason: "teste" });
+    await negotiate(orgId, (await conv()).id, m.id, { fetchImpl: llmFetch });
+    expect(await db.select().from(proposals).where(eq(proposals.orgId, orgId))).toHaveLength(0);
+    expect(await aiMsgs()).toHaveLength(0);
+  });
+
+  it("fechamento com envio falhando registra que o cliente ficou sem resposta", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    llm.decision = { action: "close", reply: "Perfeito! Vou te passar para o responsável.", reason: "Cliente aceitou" };
+    const evo = stubFetch({});
+    const m = await deliver("tem desconto?");
+    await negotiate(orgId, (await conv()).id, m.id, { fetchImpl: llmFetch, client: new EvolutionClient("http://evolution.test", "k", evo.fetch) });
+    const [act] = await db.select().from(agentActions).where(and(eq(agentActions.orgId, orgId), eq(agentActions.type, "escalate")));
+    expect(act!.message).toContain("Cliente aceitou (resposta não enviada)");
+    expect((act!.data as { delivery: string }).delivery).not.toBe("sent");
+    expect((await conv()).state).toBe("HUMAN_REQUESTED");
+  });
+
+  it("agentes desligados depois do enfileiramento: entrega a conversa ao humano", async () => {
+    const m = await deliver("quanto custa?");
+    const [o] = await db.select().from(organizations).where(eq(organizations.id, orgId));
+    await db.update(organizations).set({ settings: { ...o!.settings, agents: { ...o!.settings.agents, enabled: false } } }).where(eq(organizations.id, orgId));
+    await negotiate(orgId, (await conv()).id, m.id, { fetchImpl: llmFetch });
+    expect(await aiMsgs()).toHaveLength(0);
+    expect((await conv()).state).toBe("HUMAN_REQUESTED");
+  });
+
+  it("mensagem sumiu: entrega a conversa ao humano", async () => {
+    await deliver("quanto custa?");
+    await negotiate(orgId, (await conv()).id, "nao-existe", { fetchImpl: llmFetch });
+    expect((await conv()).state).toBe("HUMAN_REQUESTED");
+  });
+
+  it("ocupado na última tentativa: entrega a conversa ao humano", async () => {
+    const m = await deliver("quanto custa?");
+    await redis().set(`vendlia:agent:${orgId}:negotiator`, "1");
+    await negotiate(orgId, (await conv()).id, m.id, { fetchImpl: llmFetch, lastAttempt: true });
+    expect(await aiMsgs()).toHaveLength(0);
+    expect((await conv()).state).toBe("HUMAN_REQUESTED");
+  });
+
   it("outra conversa negociando: o job falha para o BullMQ tentar de novo", async () => {
     const m = await deliver("quanto custa?");
     await redis().set(`vendlia:agent:${orgId}:negotiator`, "1");
     await expect(negotiate(orgId, (await conv()).id, m.id, { fetchImpl: llmFetch })).rejects.toThrow("Negociador ocupado");
     expect(await aiMsgs()).toHaveLength(0);
+    expect((await conv()).state).toBe("AI_ACTIVE");
   });
 });
 

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { businesses, conversations, db, leads, messages, products, proposals, websites, type ConversationState, type Intent, type SiteContent } from "@/server/db";
 import { llmConfigured, llmJson } from "@/server/ai/llm";
 import { advanceStage } from "@/server/events";
+import { QUEUES, queue } from "@/server/queue";
 import { saveSiteEdit } from "@/server/sites/service";
 import { previewUrl, queueReply, sendQueuedMessage } from "@/server/whatsapp/service";
 import type { EvolutionClient } from "@/server/whatsapp/evolution";
@@ -77,12 +78,17 @@ export function validateNegotiation(
     allowed.push(d.offerSetupCents!, d.offerMonthlyCents!);
   }
 
-  for (const m of d.reply.matchAll(/R\$\s?([\d.]+(?:,\d{2})?)/g)) {
-    if (!allowed.includes(brlToCents(m[1]!))) return { ok: false, escalate: "Valor não autorizado na resposta" };
+  // The site copy is client-facing too, so it gets the same checks as the reply.
+  const texts = [d.reply, d.edits?.tagline, d.edits?.heroTitle, d.edits?.heroSubtitle, d.edits?.about].filter((t): t is string => !!t);
+  for (const text of texts) {
+    for (const m of text.matchAll(/R\$\s?([\d.]+(?:,\d{2})?)/g)) {
+      if (!allowed.includes(brlToCents(m[1]!))) return { ok: false, escalate: "Valor não autorizado na resposta" };
+    }
   }
-
-  if (/\b\d+\s*(dias?|horas?|semanas?)\b/i.test(d.reply) || /garant/i.test(d.reply)) {
-    return { ok: false, escalate: "Promessa de prazo/garantia" };
+  for (const text of texts) {
+    if (/\b\d+\s*(dias?|horas?|semanas?)\b/i.test(text) || /garant/i.test(text)) {
+      return { ok: false, escalate: "Promessa de prazo/garantia" };
+    }
   }
 
   if (d.edits?.accent !== undefined && !/^#[0-9a-fA-F]{6}$/.test(d.edits.accent)) {
@@ -98,15 +104,15 @@ function localMidnight(now: Date) {
   return new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()) - TZ_OFFSET_HOURS * 3600_000);
 }
 
-/** Why this negotiate job must not answer (a newer inbound will, or a human owns the conversation). */
+/** Why this negotiate job must not answer (a newer inbound's job will, or a human owns the conversation). */
 async function stale(orgId: string, conversationId: string, messageId: string): Promise<string | null> {
   const [m] = await db
     .select({ id: messages.id })
     .from(messages)
     .where(and(eq(messages.id, messageId), eq(messages.orgId, orgId), eq(messages.conversationId, conversationId)));
-  if (!m) return "Mensagem não encontrada";
+  if (!m) return NOT_FOUND;
   // Compared in SQL: created_at has microseconds, a JS Date only milliseconds.
-  const [newer] = await db
+  const newer = await db
     .select({ id: messages.id })
     .from(messages)
     .where(
@@ -117,9 +123,13 @@ async function stale(orgId: string, conversationId: string, messageId: string): 
         ne(messages.id, messageId),
         sql`${messages.createdAt} > (select m2.created_at from messages m2 where m2.id = ${messageId})`,
       ),
-    )
-    .limit(1);
-  if (newer) return "Há mensagem mais nova";
+    );
+  // Defer only to a newer inbound that has its own negotiate/close job (any state); a newer message
+  // that was not routed anywhere (e.g. "ok obrigado") must not leave the lead unanswered.
+  const q = queue(QUEUES.agents);
+  for (const n of newer) {
+    if ((await q.getJob(`neg-${n.id}`)) || (await q.getJob(`close-${n.id}`))) return "Há mensagem mais nova";
+  }
   const [c] = await db.select({ state: conversations.state }).from(conversations).where(and(eq(conversations.id, conversationId), eq(conversations.orgId, orgId)));
   if (!c || c.state !== "AI_ACTIVE") return "Conversa não está com a IA";
   return null;
@@ -150,18 +160,32 @@ Ações:
 Responda somente JSON: {"reply":"...","action":"reply"|"edit_site"|"offer"|"close"|"escalate","edits":{...}|null,"offerSetupCents":número|null,"offerMonthlyCents":número|null,"reason":"motivo curto"}`;
 }
 
-type NegotiateOpts = { fetchImpl?: typeof fetch; now?: Date; client?: EvolutionClient };
+type NegotiateOpts = { fetchImpl?: typeof fetch; now?: Date; client?: EvolutionClient; lastAttempt?: boolean };
+
+const NOT_FOUND = "Mensagem não encontrada";
 
 /**
  * Answers an interested lead on WhatsApp: replies, edits the demo site, offers a price within the
  * allowed discount, or escalates to the human closer. Runs (debounced) after an inbound message.
  */
 export async function negotiate(orgId: string, conversationId: string, messageId: string, opts: NegotiateOpts = {}): Promise<void> {
-  if (await stale(orgId, conversationId, messageId)) return;
+  // handleUpsert skipped the human handoff for this message, so every exit that leaves the
+  // conversation with the AI and unanswered must hand it to a person.
+  const handOff = async (reason: string) => {
+    const [c] = await db.select({ state: conversations.state }).from(conversations).where(and(eq(conversations.id, conversationId), eq(conversations.orgId, orgId)));
+    if (c?.state === "AI_ACTIVE") await runCloser(orgId, conversationId, reason, { fetchImpl: opts.fetchImpl });
+  };
+  const why = await stale(orgId, conversationId, messageId);
+  if (why === NOT_FOUND) return handOff("Negociador não achou a mensagem");
+  if (why) return;
   const res = await runAgent(orgId, "negotiator", "event", (ctx) => negotiateStep(ctx, conversationId, messageId, opts));
-  // Another conversation of this org is being negotiated: let BullMQ retry this job later.
-  if (res.status === "skipped" && res.reason === "Já está rodando") throw new Error("Negociador ocupado com outra conversa");
-  if (res.status === "failed") await runCloser(orgId, conversationId, "Erro no Negociador", { fetchImpl: opts.fetchImpl });
+  if (res.status === "skipped" && res.reason === "Já está rodando") {
+    // Another conversation of this org is being negotiated: let BullMQ retry, then give up to a human.
+    if (opts.lastAttempt) return handOff("Negociador ocupado");
+    throw new Error("Negociador ocupado com outra conversa");
+  }
+  if (res.status === "skipped") return handOff(`Negociador indisponível: ${res.reason}`);
+  if (res.status === "failed") return handOff("Erro no Negociador");
 }
 
 async function negotiateStep(
@@ -181,7 +205,10 @@ async function negotiateStep(
     .innerJoin(leads, eq(leads.id, conversations.leadId))
     .innerJoin(businesses, eq(businesses.id, leads.businessId))
     .where(and(eq(conversations.id, conversationId), eq(conversations.orgId, orgId)));
-  if (!row) return { summary: "Conversa sem lead", stats: {} };
+  if (!row) {
+    await runCloser(orgId, conversationId, "Conversa sem lead para o Negociador", { fetchImpl: opts.fetchImpl });
+    return { summary: "Conversa sem lead", stats: { escalations: 1 } };
+  }
   const { lead, biz } = row;
   const leadId = lead.id;
   const refs = { leadId, conversationId };
@@ -257,6 +284,20 @@ async function negotiateStep(
 
   if (d.action === "edit_site") {
     if (!site) return escalate("Site não encontrado para ajuste");
+    const url = previewUrl(site);
+    if (!reply.includes(url)) reply = `${reply}\n${url}`;
+  }
+
+  // The reply goes first: offers and site edits are only recorded once the client will hear about them.
+  const sent = await queueReply(orgId, conversationId, reply, "ai", null);
+  if (sent.ok) {
+    await ctx.log("reply", `Respondeu ${biz.name}`, { ...refs, data: { action: d.action, reason: d.reason } });
+    stats.replies = 1;
+  } else if (d.action !== "close" && d.action !== "escalate") {
+    return { summary: `Resposta a ${biz.name} não enfileirada: ${sent.reason}`, stats };
+  }
+
+  if (d.action === "edit_site" && site) {
     const e = d.edits ?? {};
     const content: SiteContent = {
       ...site.content,
@@ -271,13 +312,16 @@ async function negotiateStep(
       },
     };
     const version = await saveSiteEdit(orgId, site.id, { content, template: site.template, accent: e.accent ?? site.accent }, "Ajuste pedido pelo cliente (agente)");
-    const url = previewUrl(site);
-    if (!reply.includes(url)) reply = `${reply}\n${url}`;
     await ctx.log("site_edit", `Ajustou o site de ${biz.name}`, { ...refs, data: { version, edits: e } });
     stats.edits = 1;
   }
 
   if (d.action === "offer" && product) {
+    // Only the newest offer stands.
+    await db
+      .update(proposals)
+      .set({ status: "canceled" })
+      .where(and(eq(proposals.leadId, leadId), eq(proposals.orgId, orgId), eq(proposals.status, "sent")));
     await db.insert(proposals).values({
       orgId,
       leadId,
@@ -296,19 +340,18 @@ async function negotiateStep(
     stats.offers = 1;
   }
 
-  const sent = await queueReply(orgId, conversationId, reply, "ai", null);
-  if (sent.ok) {
-    await ctx.log("reply", `Respondeu ${biz.name}`, { ...refs, data: { action: d.action, reason: d.reason } });
-    stats.replies = 1;
-  }
-
   if (d.action === "close" || d.action === "escalate") {
     // Send now: once the Closer moves the conversation to HUMAN_REQUESTED, the outbound worker would cancel an AI message.
-    if (sent.ok) {
-      await sendQueuedMessage(sent.messageId, { client: opts.client }).catch((e) => console.warn("[negociador] envio antes do handoff falhou", e instanceof Error ? e.message : e));
+    let delivery: string;
+    if (!sent.ok) delivery = sent.reason;
+    else {
+      delivery = await sendQueuedMessage(sent.messageId, { client: opts.client })
+        .then((o) => (o.status === "sent" ? "sent" : o.reason))
+        .catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
     }
-    await ctx.log("escalate", `${biz.name}: ${d.reason}`, refs);
-    await runCloser(orgId, conversationId, d.reason, { fetchImpl: opts.fetchImpl });
+    const reason = delivery === "sent" ? d.reason : `${d.reason} (resposta não enviada)`;
+    await ctx.log("escalate", `${biz.name}: ${reason}`, { ...refs, data: { delivery } });
+    await runCloser(orgId, conversationId, reason, { fetchImpl: opts.fetchImpl });
     stats.escalations = 1;
   }
   return { summary: `Negociou com ${biz.name} (${d.action})`, stats };

@@ -86,7 +86,9 @@ export async function startWorkers(where: "worker" | "web") {
       case "close":
         return runCloser(job.data.orgId, job.data.conversationId, job.data.reason);
       case "negotiate":
-        return negotiate(job.data.orgId, job.data.conversationId, job.data.messageId);
+        return negotiate(job.data.orgId, job.data.conversationId, job.data.messageId, {
+          lastAttempt: job.attemptsMade + 1 >= (job.opts.attempts ?? 1),
+        });
       default:
         throw new Error(`Tarefa de agente desconhecida: ${job.name}`);
     }
