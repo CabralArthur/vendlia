@@ -62,7 +62,8 @@ export default async function LeadDetail({ params, searchParams }: { params: Pro
   const missing = lead.scoreFactors.filter((f) => f.kind === "missing");
   const siteStatus = site ? SITE_STATUS_LABEL[site.status] ?? [site.status, "neutral"] : null;
   const [gen, ai] = [await getSiteGen(lead.id), llmConfigured()];
-  const copyText = site && b.phoneE164 ? await outreachText(s.orgId, lead.id, s.user.name) : null;
+  const COPY_EXCLUDED = ["contacted", "replied", "interested", "proposal_sent", "negotiation", "won", "do_not_contact"];
+  const copyText = site && b.phoneE164 && !COPY_EXCLUDED.includes(lead.stage) ? await outreachText(s.orgId, lead.id, s.user.name) : null;
 
   return (
     <>
@@ -205,7 +206,7 @@ export default async function LeadDetail({ params, searchParams }: { params: Pro
                 </ul>
               </div>
             )}
-            {copyText && !["contacted", "replied", "interested", "proposal_sent", "negotiation", "won", "do_not_contact"].includes(lead.stage) && (
+            {copyText && (
               <>
                 <CopyMessage text={copyText} phone={b.phoneE164} />
                 <form action={markContacted} className="mt-2">

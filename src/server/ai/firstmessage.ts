@@ -26,6 +26,19 @@ function acceptable(message: string, link: string, lang: Lang): boolean {
   return message.includes(link) && new RegExp(`\\b${OPT_OUT_WORD[lang]}\\b`).test(message) && !MONEY.test(message);
 }
 
+/** Texto padrão do idioma do mercado, sem IA e sem custo. */
+export function fallbackFirstMessage(input: FirstMessageInput, now = new Date()): string {
+  const market = marketOf(input.country);
+  const lang = market.lang;
+  return t(lang, "outreachTemplate", {
+    saudacao: greetingFor(lang, localHour(now, market.tz)),
+    empresa: input.businessName,
+    cidade: input.city ?? t(lang, "fallbackCity"),
+    link: input.previewLink,
+    operador: input.operatorName,
+  });
+}
+
 /**
  * Primeira mensagem de WhatsApp para um lead, escrita pela IA no idioma do mercado.
  * Sem IA, ou se a resposta violar as regras, usa o texto padrão do idioma.
@@ -75,14 +88,5 @@ export async function writeFirstMessage(
   const message = res?.data.message.trim();
   if (message && acceptable(message, input.previewLink, lang)) return { body: message, source: "ai" };
 
-  return {
-    body: t(lang, "outreachTemplate", {
-      saudacao: greeting,
-      empresa: input.businessName,
-      cidade: city,
-      link: input.previewLink,
-      operador: input.operatorName,
-    }),
-    source: "fallback",
-  };
+  return { body: fallbackFirstMessage(input, now), source: "fallback" };
 }

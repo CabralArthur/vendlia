@@ -9,11 +9,11 @@ import { localHour } from "@/server/whatsapp/limits";
 import { resetEnvCache } from "@/server/env";
 import { generateSiteForLead } from "@/server/sites/service";
 import { EvolutionClient } from "@/server/whatsapp/evolution";
-import { queueOutreach, sendQueuedMessage } from "@/server/whatsapp/service";
+import { outreachText, queueOutreach, sendQueuedMessage } from "@/server/whatsapp/service";
 import { resetDb, stubFetch } from "./helpers";
 
 const LINK = "https://vendlia.test/s/cantina?k=abc123";
-const input = (country: "MX" | "BR" | "US", extra: Partial<Parameters<typeof writeFirstMessage>[1]> = {}) => ({
+const input = (country: "MX" | "BR" | "US" | "PT", extra: Partial<Parameters<typeof writeFirstMessage>[1]> = {}) => ({
   businessName: "Taquería La Esquina",
   city: "Guadalajara",
   segmentLabel: "Restaurante",
@@ -78,6 +78,18 @@ describe("writeFirstMessage", () => {
     expect(r.source).toBe("fallback");
   });
 
+  it("com desconto em % (pt-BR) usa o texto padrão", async () => {
+    const msg = `Olá, boa tarde! Aqui é Ana. Montei uma prévia de site para a Barbearia Alfa com 10% de desconto: ${LINK}. Se não quiser receber mensagens, responda SAIR.`;
+    const r = await writeFirstMessage(orgId, input("BR"), llmReturning(msg));
+    expect(r.source).toBe("fallback");
+  });
+
+  it("com valor em euros (pt-PT) usa o texto padrão", async () => {
+    const msg = `Olá, boa tarde! Fala a Ana. Preparei uma pré-visualização de site para a Pastelaria Sol por 50 euros: ${LINK}. Se não quiser receber mensagens, responda SAIR.`;
+    const r = await writeFirstMessage(orgId, input("PT"), llmReturning(msg));
+    expect(r.source).toBe("fallback");
+  });
+
   it("sem IA devolve o texto padrão em pt-BR, igual ao modelo renderizado", async () => {
     useAi(false);
     const now = new Date();
@@ -124,6 +136,33 @@ describe("política automática (org antiga com configurações personalizadas)"
     expect(early.status).toBe("delay");
     const open = await sendQueuedMessage(id, { client, now: new Date("2026-11-02T13:00:00Z") });
     expect(open.status).toBe("sent");
+  });
+});
+
+describe("outreachText (página do lead)", () => {
+  it("nunca chama a IA: devolve o texto padrão, ou o corpo já enfileirado", async () => {
+    await setupOrg();
+    useAi(true);
+    const [b] = await db.insert(businesses).values({ orgId, name: "Alfa", normalizedName: "alfa", phoneE164: "5581999990001", city: "Recife", segment: "barbearia" }).returning();
+    const [l] = await db.insert(leads).values({ orgId, businessId: b!.id, score: 80 }).returning();
+    useAi(false);
+    await generateSiteForLead(orgId, l!.id);
+    useAi(true);
+    let calls = 0;
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      calls++;
+      throw new Error("IA não deve ser chamada");
+    }) as typeof fetch;
+    try {
+      const text = await outreachText(orgId, l!.id, "Ana Souza");
+      expect(text).toContain("Alfa");
+      expect(text).toContain("Aqui é Ana.");
+      expect(text).toContain("SAIR");
+      expect(calls).toBe(0);
+    } finally {
+      globalThis.fetch = real;
+    }
   });
 });
 

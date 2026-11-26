@@ -22,7 +22,7 @@ import { redis } from "../redis";
 import { publish } from "../realtime";
 import { advanceStage, logLeadEvent, notify, setStage } from "../events";
 import { getOrgSettings, AUTO_POLICY } from "../org";
-import { writeFirstMessage } from "../ai/firstmessage";
+import { writeFirstMessage, fallbackFirstMessage } from "../ai/firstmessage";
 import { segmentById } from "../discovery/segments";
 import { outreachEligibility } from "../scoring";
 import { classifyMessage } from "../ai/classify";
@@ -154,7 +154,10 @@ async function firstMessageFor(
   return body;
 }
 
-/** The first-contact text for a lead, as it would be sent (used by "Copiar mensagem"). */
+/**
+ * The first-contact text for a lead (used by "Copiar mensagem"). Deterministic and free: the body already
+ * queued or sent when there is one, otherwise the language's default text. Never calls the LLM.
+ */
 export async function outreachText(orgId: string, leadId: string, actorName?: string) {
   const [row] = await db
     .select({ business: businesses })
@@ -164,7 +167,23 @@ export async function outreachText(orgId: string, leadId: string, actorName?: st
   if (!row) return null;
   const [site] = await db.select().from(websites).where(eq(websites.leadId, leadId)).orderBy(desc(websites.createdAt)).limit(1);
   if (!site) return null;
-  return firstMessageFor(orgId, row.business, previewUrl(site), actorName?.split(" ")[0]);
+  const [sent] = await db
+    .select({ body: messages.body })
+    .from(messages)
+    .innerJoin(conversations, eq(conversations.id, messages.conversationId))
+    .where(and(eq(conversations.leadId, leadId), eq(conversations.orgId, orgId), eq(messages.direction, "out"), eq(messages.kind, "outreach"), sql`${messages.status} not in ('failed','canceled')`))
+    .orderBy(desc(messages.createdAt))
+    .limit(1);
+  if (sent) return sent.body;
+  const market = marketOf(row.business.country);
+  return fallbackFirstMessage({
+    businessName: row.business.name,
+    city: row.business.city,
+    segmentLabel: "",
+    country: market.id,
+    previewLink: previewUrl(site),
+    operatorName: actorName?.split(" ")[0] ?? t(market.lang, "fallbackOperator"),
+  });
 }
 
 /** Queues the first contact (or the single follow-up) for a lead, enforcing eligibility rules. */
