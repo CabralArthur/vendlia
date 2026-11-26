@@ -28,13 +28,15 @@ const NEXT_STEP = "Confirmar preço e enviar cobrança";
 /**
  * Hands a ready-to-close conversation to the human operator with a brief. The handoff happens
  * whether or not the Closer agent is allowed to run; the AI summary only when it is.
+ * Only a conversation still with the AI is handed off (compare-and-set from AI_ACTIVE), so an
+ * opt-out, a human takeover or a second "quero fechar" never produce another alert. Returns null then.
  */
 export async function runCloser(
   orgId: string,
   conversationId: string,
   reason: string,
   opts: { fetchImpl?: typeof fetch } = {},
-): Promise<CloseBrief> {
+): Promise<CloseBrief | null> {
   const [row] = await db
     .select({ conv: conversations, instName: whatsappInstances.name, name: businesses.name })
     .from(conversations)
@@ -44,6 +46,7 @@ export async function runCloser(
     .where(and(eq(conversations.id, conversationId), eq(conversations.orgId, orgId)));
   if (!row) throw new Error("Conversa não encontrada");
   const { conv } = row;
+  if (conv.state !== "AI_ACTIVE") return null;
   const company = row.name ?? conv.contactName ?? conv.phoneE164;
 
   const [proposal] = conv.leadId
@@ -90,7 +93,8 @@ export async function runCloser(
     return { summary: `Entregou ${company} ao operador`, stats: { handoffs: 1 } };
   });
 
-  await transition(orgId, conversationId, "HUMAN_REQUESTED", `Fechamento: ${reason}`);
+  const handedOff = await transition(orgId, conversationId, "HUMAN_REQUESTED", `Fechamento: ${reason}`, null, { from: "AI_ACTIVE" });
+  if (!handedOff) return null;
   if (conv.leadId) await advanceStage(orgId, conv.leadId, "negotiation");
   await db.update(conversations).set({ summary: brief.summary }).where(and(eq(conversations.id, conversationId), eq(conversations.orgId, orgId)));
 

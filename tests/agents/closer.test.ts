@@ -55,7 +55,7 @@ describe("runCloser", () => {
     process.env.OPENROUTER_API_KEY = "k";
     resetEnvCache();
     const brief = await runCloser(orgId, convId, "cliente aceitou", { fetchImpl: aiStub() });
-    expect(brief.nextStep).toBe("Enviar link de pagamento");
+    expect(brief!.nextStep).toBe("Enviar link de pagamento");
     const { c, l } = await state();
     expect(c.state).toBe("HUMAN_REQUESTED");
     expect(c.summary).toBe("Cliente aceitou o preço");
@@ -72,9 +72,41 @@ describe("runCloser", () => {
   it("sem IA: usa o preço da última proposta", async () => {
     await addProposal(45000);
     const brief = await runCloser(orgId, convId, "cliente aceitou");
-    expect(brief.price).toBe(formatBRL(45000));
-    expect(brief.summary).toBe("Fechado, pode mandar a cobrança");
-    expect(brief.nextStep).toBe("Confirmar preço e enviar cobrança");
+    expect(brief!.price).toBe(formatBRL(45000));
+    expect(brief!.summary).toBe("Fechado, pode mandar a cobrança");
+    expect(brief!.nextStep).toBe("Confirmar preço e enviar cobrança");
+  });
+
+  const readyAlerts = () => db.select().from(notifications).where(and(eq(notifications.orgId, orgId), eq(notifications.type, "ready_to_close")));
+
+  it("conversa já encerrada (opt-out) não é reaberta nem gera alerta", async () => {
+    await db.update(conversations).set({ state: "RESOLVED", summary: "antes" }).where(eq(conversations.id, convId));
+    expect(await runCloser(orgId, convId, "cliente aceitou")).toBeNull();
+    const { c, l } = await state();
+    expect(c.state).toBe("RESOLVED");
+    expect(c.summary).toBe("antes");
+    expect(l.stage).toBe("interested");
+    expect(await readyAlerts()).toHaveLength(0);
+  });
+
+  it("conversa com humano não gera alerta", async () => {
+    await db.update(conversations).set({ state: "HUMAN_ACTIVE" }).where(eq(conversations.id, convId));
+    expect(await runCloser(orgId, convId, "cliente aceitou")).toBeNull();
+    expect((await state()).c.state).toBe("HUMAN_ACTIVE");
+    expect(await readyAlerts()).toHaveLength(0);
+  });
+
+  it("dois fechamentos simultâneos geram um único alerta", async () => {
+    const results = await Promise.all([runCloser(orgId, convId, "primeiro"), runCloser(orgId, convId, "segundo")]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect((await state()).c.state).toBe("HUMAN_REQUESTED");
+    expect(await readyAlerts()).toHaveLength(1);
+  });
+
+  it("segundo \"quero fechar\" depois do handoff não repete o alerta", async () => {
+    await runCloser(orgId, convId, "primeiro");
+    expect(await runCloser(orgId, convId, "segundo")).toBeNull();
+    expect(await readyAlerts()).toHaveLength(1);
   });
 });
 

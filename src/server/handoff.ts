@@ -29,7 +29,7 @@ export async function transition(
   to: ConversationState,
   reason: string,
   actorId?: string | null,
-  extra?: { assigneeId?: string | null },
+  extra?: { assigneeId?: string | null; from?: ConversationState },
 ): Promise<boolean> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const [c] = await db
@@ -37,6 +37,8 @@ export async function transition(
       .from(conversations)
       .where(and(eq(conversations.id, conversationId), eq(conversations.orgId, orgId)));
     if (!c) return false;
+    // Strict compare-and-set: only move when the conversation is still in the expected state.
+    if (extra?.from !== undefined && c.state !== extra.from) return false;
     if (c.state === to && extra?.assigneeId === undefined) return true;
     if (!canTransition(c.state, to)) return false;
     const patch: Partial<typeof conversations.$inferInsert> = { state: to };
