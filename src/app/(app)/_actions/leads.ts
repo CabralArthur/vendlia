@@ -3,7 +3,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { requireSession } from "@/server/auth";
 import { act, str } from "@/server/action";
-import { db, businesses, discoveryRuns, leads, contactPoints, LEAD_STAGES, WEBSITE_STATUSES, suppressionList } from "@/server/db";
+import { db, businesses, leads, contactPoints, LEAD_STAGES, WEBSITE_STATUSES, suppressionList } from "@/server/db";
 import { enqueue, QUEUES } from "@/server/queue";
 import { SEGMENTS } from "@/server/discovery/segments";
 import { ingestCandidates, rescoreLead } from "@/server/discovery/ingest";
@@ -12,6 +12,7 @@ import { setStage, logLeadEvent, audit } from "@/server/events";
 import { setSiteGen } from "@/server/sites/progress";
 import { llmConfigured } from "@/server/ai/llm";
 import { suggestSearches } from "@/server/ai/prospect";
+import { startDiscoveryRun } from "@/server/discovery/start";
 import { assertQuota, consumeQuota, quotaStatus } from "@/server/billing";
 import { queueOutreach } from "@/server/whatsapp/service";
 import { normalizeBrPhone } from "@/lib/phone";
@@ -27,19 +28,7 @@ export async function startDiscovery(fd: FormData) {
     const p = z
       .object({ source: z.enum(["osm", "google_places"]), city: z.string().min(2), state: z.string().length(2), segment: z.enum(segIds), neighborhood: z.string().max(80).optional(), limit: z.coerce.number().min(5).max(MAX_LIMIT).default(DEFAULT_LIMIT) })
       .parse({ source: str(fd, "source"), city: str(fd, "city"), state: str(fd, "state").toUpperCase(), segment: str(fd, "segment"), neighborhood: str(fd, "neighborhood") || undefined, limit: str(fd, "limit") || undefined });
-    if (p.source === "google_places" && !env().GOOGLE_PLACES_API_KEY) throw new Error("Configure GOOGLE_PLACES_API_KEY para usar o Google Places.");
-    await assertQuota(s.orgId, "search");
-    const [run] = await db
-      .insert(discoveryRuns)
-      .values({
-        orgId: s.orgId,
-        source: p.source,
-        params: { city: p.city, state: p.state, segment: p.segment, limit: p.limit, neighborhood: p.neighborhood },
-        logs: [{ t: new Date().toISOString(), msg: "Na fila. A busca começa em instantes.", level: "info" }],
-      })
-      .returning();
-    await consumeQuota(s.orgId, "search");
-    await enqueue(QUEUES.discovery, "run", { runId: run!.id }, { jobId: `disc-${run!.id}`, attempts: 2 });
+    await startDiscoveryRun(s.orgId, p);
     return "Busca iniciada. Acompanhe o andamento abaixo.";
   });
 }
