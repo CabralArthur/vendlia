@@ -5,6 +5,7 @@ import { defaultOrgSettings } from "@/server/org";
 import { defaultAgentSettings } from "@/lib/agents";
 import { QUEUES, queue } from "@/server/queue";
 import { runAgent } from "@/server/agents/runtime";
+import { redis } from "@/server/redis";
 import { enqueueAgentRun, fanOut } from "@/server/agents/schedule";
 import { resetDb } from "./../helpers";
 
@@ -55,6 +56,17 @@ describe("runAgent", () => {
     expect(res.filter((r) => r.status === "done")).toHaveLength(1);
     const skipped = res.find((r) => r.status === "skipped");
     expect(skipped).toMatchObject({ reason: "Já está rodando" });
+  });
+
+  it("não apaga a trava de outra execução quando a sua expirou", async () => {
+    const key = `vendlia:agent:${orgId}:filter`;
+    const out = await runAgent(orgId, "filter", "manual", async () => {
+      // Simula a trava expirando no meio da execução e outra execução pegando a vez.
+      await redis().set(key, "outra-execucao", "EX", 60);
+      return { summary: "ok", stats: {} };
+    });
+    expect(out.status).toBe("done");
+    expect(await redis().get(key)).toBe("outra-execucao");
   });
 
   it("registra falha e libera a trava", async () => {

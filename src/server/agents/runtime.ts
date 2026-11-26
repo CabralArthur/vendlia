@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { agentActions, agentRuns, db } from "@/server/db";
 import { redis } from "@/server/redis";
@@ -19,6 +20,8 @@ export type AgentRunResult =
   | { status: "failed"; runId: string; error: string };
 
 const LOCK_SECONDS = 900;
+// Deletes the lock only if it still holds our token: a run that outlived the TTL must not free another run's lock.
+const RELEASE = `if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("del", KEYS[1]) else return 0 end`;
 
 /** Runs one agent for one org: checks switches and billing, takes a Redis lock, and records the run and its actions. */
 export async function runAgent(
@@ -37,7 +40,8 @@ export async function runAgent(
   }
 
   const lockKey = `vendlia:agent:${orgId}:${agent}`;
-  const locked = await redis().set(lockKey, "1", "EX", LOCK_SECONDS, "NX");
+  const token = randomUUID();
+  const locked = await redis().set(lockKey, token, "EX", LOCK_SECONDS, "NX");
   if (locked !== "OK") return { status: "skipped", reason: "Já está rodando" };
 
   try {
@@ -74,6 +78,6 @@ export async function runAgent(
       return { status: "failed", runId, error };
     }
   } finally {
-    await redis().del(lockKey);
+    await redis().eval(RELEASE, 1, lockKey, token);
   }
 }
