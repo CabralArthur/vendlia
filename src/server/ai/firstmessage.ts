@@ -19,11 +19,27 @@ export type FirstMessageInput = {
 const OPT_OUT_WORD: Record<Lang, string> = { "pt-BR": "SAIR", "pt-PT": "SAIR", es: "BAJA", en: "STOP" };
 
 /** Valor, preço ou desconto na mensagem fria: nunca. */
-const MONEY = /(r\$|us\$|€|\$\s?\d|\d+\s*(reais|dólares|dollars|euros|%))/i;
+const MONEY = /(r\$|us\$|€|\$\s?\d|\b(usd|brl|eur|mxn)\s*\d|\d+\s*(reais|dólares|dolares|dollars|euros|pesos?|usd|%))/i;
 
-/** Aceita a mensagem da IA só se tem o link, a palavra de saída do idioma e nenhum valor. */
+/** Prazo na mensagem fria ("em 2 dias", "in 3 days"): nunca. */
+const DEADLINE = /\d+\s*(dias?|días?|horas?|semanas?|days?|hours?|weeks?)\b/i;
+
+/** Quantas vezes a palavra de saída aparece como instrução de verdade (não "não responda SAIR"). */
+function optOutCount(message: string, word: string): number {
+  const all = message.match(new RegExp(`\\b${word}\\b`, "g"))?.length ?? 0;
+  const negated =
+    message.match(
+      new RegExp(
+        String.raw`\b(n[aã]o|no|nunca|never|don'?t|do not)\s+(?:\p{L}+\s+)?(respond\p{L}*|contest\p{L}*|reply|answer|text|envi\p{L}*|mand\p{L}*|escrib\p{L}*)\s+(?:com\s+|con\s+|with\s+)?\W*${word}\b`,
+        "giu",
+      ),
+    )?.length ?? 0;
+  return all - negated;
+}
+
+/** Aceita a mensagem da IA só se tem o link, a palavra de saída do idioma, nenhum valor e nenhum prazo. */
 function acceptable(message: string, link: string, lang: Lang): boolean {
-  return message.includes(link) && new RegExp(`\\b${OPT_OUT_WORD[lang]}\\b`).test(message) && !MONEY.test(message);
+  return message.includes(link) && optOutCount(message, OPT_OUT_WORD[lang]) > 0 && !MONEY.test(message) && !DEADLINE.test(message);
 }
 
 /** Texto padrão do idioma do mercado, sem IA e sem custo. */

@@ -64,7 +64,7 @@ export const MAX_LIMIT = 60;
 /* ----------------------------- OpenStreetMap ----------------------------- */
 // Data © OpenStreetMap contributors, ODbL 1.0 — storage and reuse allowed with attribution.
 
-const ACCENTS: Record<string, string> = { a: "aáàâã", e: "eéèê", i: "iíì", o: "oóòôõ", u: "uúùü", c: "cç" };
+const ACCENTS: Record<string, string> = { a: "aáàâã", e: "eéèê", i: "iíì", o: "oóòôõ", u: "uúùü", c: "cç", n: "nñ" };
 
 /** Regex that matches the city name ignoring case and accents ("sao paulo" → São Paulo). */
 export function cityRegex(city: string) {

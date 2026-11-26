@@ -90,6 +90,24 @@ describe("writeFirstMessage", () => {
     expect(r.source).toBe("fallback");
   });
 
+  it("com USD 299, 299 pesos ou prazo usa o texto padrão", async () => {
+    for (const swap of ["por USD 299", "por 299 pesos", "listo en 2 días", "lista in 3 days"]) {
+      const r = await writeFirstMessage(orgId, input("MX"), llmReturning(GOOD_ES.replace("sin compromiso", swap)));
+      expect(r.source, swap).toBe("fallback");
+    }
+    const br = `Olá, boa tarde! Aqui é Ana. Montei uma prévia de site para a Barbearia Alfa, fica pronta em 2 dias: ${LINK}. Se não quiser receber mensagens, responda SAIR.`;
+    expect((await writeFirstMessage(orgId, input("BR"), llmReturning(br))).source).toBe("fallback");
+  });
+
+  it("a palavra de saída precisa ser um opt-out de verdade, não negada", async () => {
+    const neg = `¡Hola, buenas tardes! Soy Ana. Preparé una vista previa para Taquería La Esquina: ${LINK}. No respondas BAJA, mejor platiquemos.`;
+    expect((await writeFirstMessage(orgId, input("MX"), llmReturning(neg))).source).toBe("fallback");
+    const br = `Olá, boa tarde! Aqui é Ana. Montei uma prévia de site para a Barbearia Alfa: ${LINK}. Não responda SAIR, vamos conversar!`;
+    expect((await writeFirstMessage(orgId, input("BR"), llmReturning(br))).source).toBe("fallback");
+    const ok = `Olá, boa tarde! Aqui é Ana. Montei uma prévia de site para a Barbearia Alfa: ${LINK}. Se não quiser receber mensagens, responda SAIR.`;
+    expect((await writeFirstMessage(orgId, input("BR"), llmReturning(ok))).source).toBe("ai");
+  });
+
   it("sem IA devolve o texto padrão em pt-BR, igual ao modelo renderizado", async () => {
     useAi(false);
     const now = new Date();

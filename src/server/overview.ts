@@ -1,4 +1,4 @@
-import { and, count, countDistinct, desc, eq, gte, inArray, notInArray, sql } from "drizzle-orm";
+import { and, count, countDistinct, desc, eq, gte, inArray, ne, notInArray, sql } from "drizzle-orm";
 import { businesses, conversations, db, leadEvents, leads, messages, proposals, whatsappInstances } from "@/server/db";
 import { getOrgSettings } from "@/server/org";
 import { agentSettings } from "@/lib/agents";
@@ -99,7 +99,8 @@ export async function getOverview(orgId: string, now = new Date()): Promise<Over
     ? await db
         .select({ leadId: proposals.leadId, setup: proposals.setupPriceCents, monthly: proposals.monthlyPriceCents, currency: proposals.currency })
         .from(proposals)
-        .where(and(eq(proposals.orgId, orgId), inArray(proposals.leadId, leadIds)))
+        // A canceled proposal was replaced or withdrawn: its price is not the one on the table.
+        .where(and(eq(proposals.orgId, orgId), inArray(proposals.leadId, leadIds), ne(proposals.status, "canceled")))
         .orderBy(desc(proposals.createdAt))
     : [];
   const lastProposal = new Map<string, (typeof props)[number]>();

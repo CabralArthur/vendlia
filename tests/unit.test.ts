@@ -99,6 +99,8 @@ describe("connectors", () => {
     expect(re.test("SÃO PAULO")).toBe(true);
     expect(re.test("São Paulo de Olivença")).toBe(false);
     expect(new RegExp(cityRegex("Jaboatao dos Guararapes"), "i").test("Jaboatão dos Guararapes")).toBe(true);
+    expect(new RegExp(cityRegex("Penalolen"), "i").test("Peñalolén")).toBe(true);
+    expect(new RegExp(cityRegex("La Coruña"), "i").test("La Coruña")).toBe(true);
   });
   it("maps OSM elements", () => {
     const c = mapOsmElements(

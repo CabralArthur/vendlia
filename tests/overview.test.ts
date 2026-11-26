@@ -65,6 +65,20 @@ describe("getOverview", () => {
     expect(o.ready[0]!.price).toContain("299,00");
   });
 
+  it("preço em ready ignora proposta cancelada", async () => {
+    await setup();
+    const l = await lead("Barbería Luna", TODAY, "MX");
+    const i = await instance();
+    await conversation(l.id, i.id, "HUMAN_REQUESTED", TODAY);
+    const [p] = await db.insert(products).values({ orgId, name: "Site", description: "", setupPriceCents: 29900, monthlyPriceCents: 2900, currency: "USD" }).returning();
+    const exp = new Date(NOW.getTime() + 86400_000);
+    await db.insert(proposals).values({ orgId, leadId: l.id, productId: p!.id, token: "t-ok", setupPriceCents: 29900, monthlyPriceCents: 2900, currency: "USD", expiresAt: exp, createdAt: new Date(NOW.getTime() - 3600_000) });
+    await db.insert(proposals).values({ orgId, leadId: l.id, productId: p!.id, token: "t-cancel", setupPriceCents: 19900, monthlyPriceCents: 1900, currency: "USD", status: "canceled", expiresAt: exp, createdAt: NOW });
+    const o = await getOverview(orgId, NOW);
+    expect(o.ready[0]!.price).toContain("299,00");
+    expect(o.ready[0]!.price).not.toContain("199,00");
+  });
+
   it("sem instância de WhatsApp → needsWhatsapp", async () => {
     await setup();
     const o = await getOverview(orgId, NOW);
