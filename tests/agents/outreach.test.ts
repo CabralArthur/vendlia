@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
-import { db, organizations, businesses, leads, contactPoints, whatsappInstances, conversations, messages } from "@/server/db";
+import { db, organizations, businesses, leads, contactPoints, suppressionList, whatsappInstances, conversations, messages } from "@/server/db";
 import { defaultOrgSettings } from "@/server/org";
 import { defaultAgentSettings } from "@/lib/agents";
 import { generateSiteForLead } from "@/server/sites/service";
@@ -90,6 +90,20 @@ describe("runOutreach", () => {
     expect(conv!.leadId).toBe(high.leadId);
     expect(logs.filter((l) => l.type === "contacted").map((l) => l.leadId)).toEqual([high.leadId]);
     void low;
+  });
+
+  it("lead que não pode receber não consome o limite diário", async () => {
+    const blocked = await mkLead("Alfa", 90, "preview_ready");
+    const ok = await mkLead("Beta", 30, "preview_ready");
+    await db.insert(suppressionList).values({ orgId, value: blocked.phone, reason: "teste" });
+    const { ctx, logs } = makeCtx(1);
+    const out = await runOutreach(ctx, { now: NOW });
+    expect(out.stats.contacted).toBe(1);
+    const sent = await msgsOf("outreach");
+    expect(sent).toHaveLength(1);
+    const [conv] = await db.select().from(conversations).where(eq(conversations.id, sent[0]!.conversationId));
+    expect(conv!.leadId).toBe(ok.leadId);
+    expect(logs.some((l) => l.type === "skipped" && l.leadId === blocked.leadId)).toBe(true);
   });
 
   it("recupera conversa parada uma única vez, com texto de fallback sem IA", async () => {

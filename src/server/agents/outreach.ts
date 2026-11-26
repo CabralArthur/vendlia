@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { businesses, conversations, db, leads, messages } from "@/server/db";
 import { llmJson } from "@/server/ai/llm";
@@ -6,6 +6,7 @@ import { setStage } from "@/server/events";
 import { queueOutreach, queueReply } from "@/server/whatsapp/service";
 import type { AgentCtx, AgentOutcome } from "./runtime";
 
+const MAX_SKIPPED = 200;
 const DAY_MS = 86400_000;
 const RECOVERABLE_STAGES = ["replied", "interested", "proposal_sent", "negotiation"] as const;
 const FALLBACK = "Oi! Passando para saber se ficou alguma dúvida sobre o site da {{empresa}}. Se preferir, é só responder SAIR.";
@@ -28,20 +29,28 @@ export async function runOutreach(ctx: AgentCtx, opts: { now?: Date; fetchImpl?:
   let gaveUp = 0;
 
   // 1. First contact
-  const candidates = await db
-    .select({ id: leads.id, name: businesses.name })
-    .from(leads)
-    .innerJoin(businesses, eq(businesses.id, leads.businessId))
-    .where(and(eq(leads.orgId, orgId), eq(leads.stage, "preview_ready")))
-    .orderBy(desc(leads.score))
-    .limit(contactsPerDay);
-  for (const c of candidates) {
-    const r = await queueOutreach(orgId, c.id, null);
-    if (r.ok) {
-      contacted++;
-      await ctx.log("contacted", `Primeiro contato com ${c.name} na fila`, { leadId: c.id });
-    } else {
-      await ctx.log("skipped", `${c.name} não contatado — ${r.reason}`, { leadId: c.id, data: { reason: r.reason } });
+  // Skipped leads stay preview_ready, so they must not consume the daily limit: keep paging past them.
+  // Contacted leads leave the set, so the offset only needs to skip the ones rejected so far.
+  let skipped = 0;
+  while (contacted < contactsPerDay && skipped < MAX_SKIPPED) {
+    const batch = await db
+      .select({ id: leads.id, name: businesses.name })
+      .from(leads)
+      .innerJoin(businesses, eq(businesses.id, leads.businessId))
+      .where(and(eq(leads.orgId, orgId), eq(leads.stage, "preview_ready")))
+      .orderBy(desc(leads.score), asc(leads.id))
+      .limit(contactsPerDay - contacted)
+      .offset(skipped);
+    if (batch.length === 0) break;
+    for (const c of batch) {
+      const r = await queueOutreach(orgId, c.id, null);
+      if (r.ok) {
+        contacted++;
+        await ctx.log("contacted", `Primeiro contato com ${c.name} na fila`, { leadId: c.id });
+      } else {
+        skipped++;
+        await ctx.log("skipped", `${c.name} não contatado — ${r.reason}`, { leadId: c.id, data: { reason: r.reason } });
+      }
     }
   }
 
@@ -105,8 +114,8 @@ export async function runOutreach(ctx: AgentCtx, opts: { now?: Date; fetchImpl?:
   for (const l of [...silentLeads.map((x) => ({ ...x, conversationId: undefined as string | undefined })), ...unanswered]) {
     if (done.has(l.id)) continue;
     done.add(l.id);
-    await db.update(leads).set({ lostReason: "Sem resposta" }).where(and(eq(leads.id, l.id), eq(leads.orgId, orgId)));
     await setStage(orgId, l.id, "lost", null, l.stage);
+    await db.update(leads).set({ lostReason: "Sem resposta" }).where(and(eq(leads.id, l.id), eq(leads.orgId, orgId)));
     await ctx.log("gave_up", `${l.name} marcado como perdido — sem resposta`, { leadId: l.id, conversationId: l.conversationId });
     gaveUp++;
   }
