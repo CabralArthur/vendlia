@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { db, organizations, users } from "@/server/db";
-import { resetEnvCache } from "@/server/env";
+import { env, resetEnvCache } from "@/server/env";
 import { signupAction } from "@/app/(auth)/actions";
 import { resetDb } from "./helpers";
 
@@ -45,6 +45,35 @@ describe("cadastro público", () => {
       expect(decodeURIComponent(to)).toContain("Cadastro desativado");
       expect(await db.select().from(users)).toEqual([]);
       expect(await db.select().from(organizations)).toEqual([]);
+    });
+  }
+});
+
+describe("ALLOW_SIGNUP tolerante", () => {
+  const saved = process.env.ALLOW_SIGNUP;
+  afterEach(() => {
+    if (saved === undefined) delete process.env.ALLOW_SIGNUP;
+    else process.env.ALLOW_SIGNUP = saved;
+    resetEnvCache();
+  });
+
+  const cases: [string | undefined, boolean][] = [
+    [undefined, false],
+    ["", false],
+    ["1", false],
+    ["false", false],
+    ["False", false],
+    ["TRUE", true],
+    [" true ", true],
+    ["true", true],
+  ];
+  for (const [value, on] of cases) {
+    it(`ALLOW_SIGNUP=${JSON.stringify(value ?? "ausente")} não derruba o env e liga=${on}`, () => {
+      if (value === undefined) delete process.env.ALLOW_SIGNUP;
+      else process.env.ALLOW_SIGNUP = value;
+      resetEnvCache();
+      expect(() => env()).not.toThrow();
+      expect(env().ALLOW_SIGNUP).toBe(on);
     });
   }
 });
