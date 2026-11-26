@@ -4,12 +4,11 @@ import { redirect } from "next/navigation";
 import { getSession } from "@/server/auth";
 import { env } from "@/server/env";
 import { LogoMark } from "@/components/ui";
-import { PAID_PLANS, PLANS, SITE_PACK, TRIAL_DAYS, brl, priceFor } from "@/lib/plans";
-import { Check, X, Radar, Sparkles, Send, BellRing, MapPin, PenTool, Globe, ShieldCheck, ArrowRight } from "lucide-react";
+import { Check, X, Radar, Sparkles, Send, BellRing, MapPin, PenTool, Globe, ArrowRight } from "lucide-react";
 
 export const metadata: Metadata = {
   title: { absolute: "Vendlia: encontre clientes sem site e venda pelo WhatsApp" },
-  description: "Para quem vende sites: o Vendlia encontra negócios sem site no seu bairro, cria um site de demonstração com IA para cada um e faz a abordagem pelo WhatsApp. Teste grátis por 7 dias.",
+  description: "Para quem vende sites: o Vendlia encontra negócios sem site no seu bairro, cria um site de demonstração com IA para cada um e faz a abordagem pelo WhatsApp.",
   openGraph: { title: "Vendlia", description: "Encontre quem não tem site, mostre o site pronto e feche pelo WhatsApp.", type: "website", locale: "pt_BR" },
 };
 
@@ -38,12 +37,10 @@ const COMPARE: [string, string, string][] = [
 
 const FAQ: [string, string][] = [
   ["Preciso saber programar ou design?", "Não. Você escolhe o nicho e o bairro, gera o site com um clique e ajusta com um pedido em texto, como \"deixe mais escuro\"."],
-  ["Uso o meu número de WhatsApp?", "Sim, você conecta o seu número lendo um QR code. No teste grátis o envio automático fica desligado: você copia a mensagem ou abre direto no WhatsApp do celular."],
+  ["Uso o meu número de WhatsApp?", "Sim, você conecta o seu número lendo um QR code."],
   ["Meu número pode ser bloqueado?", "O Vendlia usa uma conexão não oficial com o WhatsApp, e todo envio em massa tem risco. Por isso limitamos o volume por hora e por dia, aquecemos números novos, respeitamos o horário comercial e incluímos a opção de sair em toda mensagem. Use um número comercial e siga os limites."],
   ["De onde vêm os dados das empresas?", "De fontes públicas: Google Maps e OpenStreetMap. Só usamos dados comerciais divulgados pela própria empresa, e quem pede para sair nunca mais recebe mensagem."],
   ["Quanto eu cobro pelo site?", "Você define o seu preço. Quem vende sites costuma cobrar de R$ 500 a R$ 1.500 por site, mais uma mensalidade de hospedagem."],
-  ["Posso cancelar quando quiser?", `Sim, sem multa. E se não gostar nos primeiros 7 dias depois de assinar, devolvemos o valor pago.`],
-  ["E se acabarem os sites do meu plano?", `Você pode comprar um pacote de ${SITE_PACK.sites} sites por ${brl(SITE_PACK.price)} ou mudar de plano. Sites com o modelo pronto não contam no limite.`],
 ];
 
 export default async function Home() {
@@ -59,12 +56,11 @@ export default async function Home() {
           </Link>
           <nav className="ml-6 hidden gap-6 text-sm text-graphite/70 md:flex">
             <a href="#como-funciona" className="hover:text-graphite">Como funciona</a>
-            <a href="#precos" className="hover:text-graphite">Preços</a>
             <a href="#duvidas" className="hover:text-graphite">Dúvidas</a>
           </nav>
           <div className="ml-auto flex items-center gap-2">
             <Link href="/login" className="btn btn-quiet btn-sm">Entrar</Link>
-            <Link href="/signup" className="btn btn-primary btn-sm">Testar grátis</Link>
+            <Link href="/signup" className="btn btn-primary btn-sm">Criar conta</Link>
           </div>
         </div>
       </header>
@@ -80,10 +76,9 @@ export default async function Home() {
               O Vendlia acha os negócios do seu bairro que ainda não têm site, cria uma demonstração com IA para cada um e faz o primeiro contato por você. Você só entra quando o cliente quer comprar.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
-              <Link href="/signup" className="btn bg-mint px-6 py-3 text-base font-semibold text-forest hover:bg-[#5fe0af]">Testar grátis por {TRIAL_DAYS} dias <ArrowRight size={18} /></Link>
+              <Link href="/signup" className="btn bg-mint px-6 py-3 text-base font-semibold text-forest hover:bg-[#5fe0af]">Criar conta <ArrowRight size={18} /></Link>
               <a href="#como-funciona" className="btn border border-white/20 px-6 py-3 text-base text-paper hover:bg-white/10">Ver como funciona</a>
             </div>
-            <p className="mt-4 text-[0.8125rem] text-paper/55">Sem cartão de crédito. Cancele quando quiser.</p>
           </div>
           <div className="mx-auto w-full max-w-[320px]">
             <div className="rounded-[2.4rem] bg-black p-2.5 shadow-[0_40px_80px_-30px_rgba(0,0,0,.6)] ring-1 ring-white/10">
@@ -147,34 +142,6 @@ export default async function Home() {
         </div>
       </section>
 
-      <section id="precos" className="mx-auto max-w-[1160px] scroll-mt-20 px-5 py-20 md:py-28">
-        <p className="text-[0.8125rem] font-semibold tracking-[0.14em] text-mint-600 uppercase">Preços</p>
-        <h2 className="mt-3 text-3xl font-bold tracking-[-0.03em] md:text-[2.75rem]">Um site vendido paga meses de plano.</h2>
-        <p className="mt-3 text-graphite/70">Comece com {TRIAL_DAYS} dias grátis: {PLANS.trial.searches} buscas e {PLANS.trial.sites} site com IA, sem cartão. No plano anual, 20% de desconto.</p>
-        <div className="mt-12 grid gap-5 md:grid-cols-3">
-          {PAID_PLANS.map((id) => {
-            const p = PLANS[id];
-            const yearly = priceFor(id, "yearly");
-            return (
-              <div key={id} className={`relative flex flex-col rounded-2xl border bg-white p-7 ${p.highlight ? "border-forest shadow-[0_24px_60px_-30px_rgba(16,47,41,.55)]" : "border-black/[0.08]"}`}>
-                {p.highlight && <span className="absolute -top-3 left-7 rounded-full bg-forest px-3 py-1 text-[0.75rem] font-semibold text-mint">Mais escolhido</span>}
-                <h3 className="text-xl font-semibold">{p.name}</h3>
-                <p className="text-[0.875rem] text-graphite/60">{p.tagline}</p>
-                <div className="mt-5 flex items-baseline gap-1"><span className="text-4xl font-bold tracking-[-0.03em]">{brl(p.monthly)}</span><span className="text-graphite/60">/mês</span></div>
-                <p className="mt-1 text-[0.8125rem] text-graphite/55">ou {brl(yearly.perMonth)}/mês no anual</p>
-                <ul className="mt-6 flex-1 space-y-2.5 text-[0.9375rem]">
-                  {[`${p.sites} sites com IA por mês`, `${p.searches} buscas por mês`, `${p.logos} logos por mês`, `${p.numbers} ${p.numbers === 1 ? "número" : "números"} de WhatsApp`, ...(p.customDomain ? ["Domínio próprio nos sites"] : []), "Alertas e mensagem de espera"].map((t) => (
-                    <li key={t} className="flex gap-2"><Check size={17} className="mt-0.5 shrink-0 text-mint-600" />{t}</li>
-                  ))}
-                </ul>
-                <Link href="/signup" className={`btn mt-8 w-full py-3 ${p.highlight ? "btn-primary" : "btn-secondary"}`}>Começar teste grátis</Link>
-              </div>
-            );
-          })}
-        </div>
-        <p className="mt-6 inline-flex items-center gap-2 text-[0.875rem] text-graphite/65"><ShieldCheck size={17} className="text-mint-600" />PIX, boleto ou cartão. Garantia de 7 dias depois de assinar.</p>
-      </section>
-
       <section id="duvidas" className="scroll-mt-20 border-t border-black/5 bg-white">
         <div className="mx-auto max-w-[820px] px-5 py-20 md:py-28">
           <h2 className="text-3xl font-bold tracking-[-0.03em] md:text-[2.5rem]">Dúvidas</h2>
@@ -195,7 +162,7 @@ export default async function Home() {
         <div className="mx-auto max-w-[1160px] px-5 py-20 text-center md:py-24">
           <h2 className="mx-auto max-w-[16em] text-3xl font-bold tracking-[-0.03em] md:text-[2.75rem] md:leading-[1.1]">Tem cliente sem site no seu bairro agora.</h2>
           <p className="mt-4 text-paper/70">Faça a primeira busca em menos de um minuto.</p>
-          <Link href="/signup" className="btn mt-8 bg-mint px-7 py-3.5 text-base font-semibold text-forest hover:bg-[#5fe0af]">Testar grátis por {TRIAL_DAYS} dias <ArrowRight size={18} /></Link>
+          <Link href="/signup" className="btn mt-8 bg-mint px-7 py-3.5 text-base font-semibold text-forest hover:bg-[#5fe0af]">Criar conta <ArrowRight size={18} /></Link>
         </div>
       </section>
 

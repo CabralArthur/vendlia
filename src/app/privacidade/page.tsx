@@ -10,8 +10,8 @@ export default function PrivacyPage() {
 
       <h2>1. Dados de quem usa a plataforma</h2>
       <ul>
-        <li><b>O que coletamos:</b> nome, e-mail, senha (guardada de forma criptografada), nome da empresa, dados de cobrança (nome, CPF ou CNPJ, e-mail e celular) e registros de uso.</li>
-        <li><b>Para quê:</b> criar e manter a conta, cobrar a assinatura, dar suporte, prevenir fraudes e melhorar o produto.</li>
+        <li><b>O que coletamos:</b> nome, e-mail, senha (guardada de forma criptografada), nome da empresa e registros de uso.</li>
+        <li><b>Para quê:</b> criar e manter a conta, dar suporte, prevenir fraudes e melhorar o produto.</li>
         <li><b>Base legal:</b> execução do contrato, cumprimento de obrigação legal e legítimo interesse.</li>
       </ul>
 
@@ -24,7 +24,7 @@ export default function PrivacyPage() {
 
       <h2>3. Com quem compartilhamos</h2>
       <ul>
-        <li>Provedores necessários para a plataforma funcionar: hospedagem (Railway), cobrança (Asaas), mapas e dados de locais (Google, OpenStreetMap), inteligência artificial (OpenRouter e os modelos que ele usa) e a integração com o WhatsApp.</li>
+        <li>Provedores necessários para a plataforma funcionar: hospedagem (Railway), mapas e dados de locais (Google, OpenStreetMap), inteligência artificial (OpenRouter e os modelos que ele usa) e a integração com o WhatsApp.</li>
         <li>Não vendemos dados pessoais.</li>
         <li>Alguns desses provedores ficam fora do Brasil; nesses casos, exigimos garantias adequadas de proteção.</li>
       </ul>
