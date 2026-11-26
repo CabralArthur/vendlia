@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { env } from "../env";
-import type { MarketId } from "@/lib/markets";
+import { marketOf, type MarketId } from "@/lib/markets";
 import { segmentById, UF_NAME, type SegmentId } from "./segments";
 
 export type Candidate = {
@@ -36,7 +36,26 @@ export type Candidate = {
 export type LogFn = (msg: string, level?: "info" | "ok" | "warn" | "error") => void | Promise<void>;
 const noop: LogFn = () => {};
 
-export type DiscoveryParams = { city: string; state: string; segment: SegmentId; limit?: number; neighborhood?: string };
+export type DiscoveryParams = {
+  city: string;
+  /** UF; só vale para o Brasil (opcional nos demais países). */
+  state?: string;
+  /** Mercado da busca (ISO-2); padrão BR. */
+  country?: MarketId;
+  segment: SegmentId;
+  limit?: number;
+  neighborhood?: string;
+};
+
+/** Rótulo "Cidade/UF" (Brasil) ou "Cidade, País" para logs e telas. */
+export function placeLabel(p: Pick<DiscoveryParams, "city" | "state" | "country">) {
+  const m = marketOf(p.country);
+  if (m.id === "BR") return `${p.city}/${(p.state ?? "").toUpperCase()}`;
+  return `${p.city}, ${m.name}`;
+}
+
+const COUNTRY_EN: Record<MarketId, string> = { BR: "Brazil", PT: "Portugal", MX: "Mexico", CO: "Colombia", AR: "Argentina", CL: "Chile", PE: "Peru", US: "United States" };
+const IN_CITY: Record<string, string> = { "pt-BR": "em", "pt-PT": "em", es: "en", en: "in" };
 
 /** Default/maximum companies per search. Kept low on purpose: fewer, better leads and lower Google cost. */
 export const DEFAULT_LIMIT = 20;
@@ -78,9 +97,13 @@ export function buildOverpassQuery(p: DiscoveryParams, areaId?: number, bbox?: [
 out center tags ${limit};`;
   }
   const parts = seg.osm.map((f) => `nwr${f}(area.a);`).join("\n  ");
-  const area = areaId
-    ? `area(id:${areaId})->.a;`
-    : `area["boundary"="administrative"]["admin_level"="8"]["name"~"${cityRegex(p.city)}",i]->.a;`;
+  const country = marketOf(p.country).id;
+  // Fora do Brasil o nível administrativo das cidades varia por país: aceita 5–8, preso ao país.
+  const fallbackArea =
+    country === "BR"
+      ? `area["boundary"="administrative"]["admin_level"="8"]["name"~"${cityRegex(p.city)}",i]->.a;`
+      : `area["ISO3166-1"="${country}"]["boundary"="administrative"]->.c;\narea["boundary"="administrative"]["admin_level"~"^[5-8]$"]["name"~"${cityRegex(p.city)}",i](area.c)->.a;`;
+  const area = areaId ? `area(id:${areaId})->.a;` : fallbackArea;
   return `[out:json][timeout:60];
 ${area}
 (
@@ -92,11 +115,12 @@ out center tags ${limit};`;
 /** Bounding box (south, west, north, east) of a neighborhood, widened to at least ~1.5 km. */
 export async function resolveNeighborhoodBox(p: DiscoveryParams, fetchImpl: typeof fetch = fetch): Promise<[number, number, number, number] | null> {
   if (!p.neighborhood?.trim()) return null;
-  const uf = p.state.trim().toUpperCase();
-  const q = `${p.neighborhood.trim()}, ${p.city.trim()}, ${UF_NAME[uf] ?? uf}, Brasil`;
+  const m = marketOf(p.country);
+  const uf = (p.state ?? "").trim().toUpperCase();
+  const q = m.id === "BR" ? `${p.neighborhood.trim()}, ${p.city.trim()}, ${UF_NAME[uf] ?? uf}, Brasil` : `${p.neighborhood.trim()}, ${p.city.trim()}, ${COUNTRY_EN[m.id]}`;
   try {
-    const res = await fetchImpl(`https://nominatim.openstreetmap.org/search?${new URLSearchParams({ q, countrycodes: "br", format: "jsonv2", limit: "1" })}`, {
-      headers: { "User-Agent": UA, Accept: "application/json", "Accept-Language": "pt-BR" },
+    const res = await fetchImpl(`https://nominatim.openstreetmap.org/search?${new URLSearchParams({ q, countrycodes: m.id.toLowerCase(), format: "jsonv2", limit: "1" })}`, {
+      headers: { "User-Agent": UA, Accept: "application/json", "Accept-Language": m.lang },
       signal: AbortSignal.timeout(20_000),
     });
     if (!res.ok) return null;
@@ -117,11 +141,12 @@ const UA = "Vendlia/1.0 (prospeccao B2B; https://github.com/CabralArthur/vendlia
 
 /** Finds the municipality's OSM relation and returns its Overpass area id (3600000000 + relation id). */
 export async function resolveCityArea(p: DiscoveryParams, fetchImpl: typeof fetch = fetch): Promise<number | null> {
-  const uf = p.state.trim().toUpperCase();
-  const params = new URLSearchParams({ city: p.city.trim(), state: UF_NAME[uf] ?? uf, countrycodes: "br", format: "jsonv2", limit: "5" });
+  const m = marketOf(p.country);
+  const uf = (p.state ?? "").trim().toUpperCase();
+  const params = new URLSearchParams({ city: p.city.trim(), ...(m.id === "BR" ? { state: UF_NAME[uf] ?? uf } : {}), countrycodes: m.id.toLowerCase(), format: "jsonv2", limit: "5" });
   try {
     const res = await fetchImpl(`https://nominatim.openstreetmap.org/search?${params}`, {
-      headers: { "User-Agent": UA, Accept: "application/json", "Accept-Language": "pt-BR" },
+      headers: { "User-Agent": UA, Accept: "application/json", "Accept-Language": m.lang },
       signal: AbortSignal.timeout(20_000),
     });
     if (!res.ok) return null;
@@ -155,6 +180,7 @@ export function mapOsmElements(elements: OsmElement[], p: DiscoveryParams): Cand
     out.push({
       source: "osm",
       externalId: `${el.type}/${el.id}`,
+      country: marketOf(p.country).id,
       license: "ODbL 1.0 — © OpenStreetMap contributors",
       restrictions: "Atribuição obrigatória; base derivada sob ODbL.",
       payload: { type: el.type, id: el.id, tags: t },
@@ -168,7 +194,7 @@ export function mapOsmElements(elements: OsmElement[], p: DiscoveryParams): Cand
       address: street || undefined,
       neighborhood: t["addr:suburb"] ?? t["addr:neighbourhood"] ?? t["addr:district"],
       city: t["addr:city"] ?? p.city,
-      state: t["addr:state"]?.length === 2 ? t["addr:state"] : p.state,
+      state: marketOf(p.country).id === "BR" ? (t["addr:state"]?.length === 2 ? t["addr:state"] : p.state) : (t["addr:state"] ?? p.state),
       lat: el.lat ?? el.center?.lat,
       lng: el.lon ?? el.center?.lon,
       openingHours: t.opening_hours,
@@ -186,13 +212,13 @@ export async function fetchOsm(p: DiscoveryParams, fetchImpl: typeof fetch = fet
   const log = opts.log ?? noop;
   let bbox: [number, number, number, number] | null = null;
   if (p.neighborhood?.trim()) {
-    await log(`Localizando o bairro ${p.neighborhood} em ${p.city}/${p.state.toUpperCase()}…`);
+    await log(`Localizando o bairro ${p.neighborhood} em ${placeLabel(p)}…`);
     bbox = await resolveNeighborhoodBox(p, fetchImpl);
     await log(bbox ? "Bairro encontrado. Buscando empresas na região dele." : "Não achei o bairro; buscando na cidade inteira.", bbox ? "ok" : "warn");
   }
   let areaId: number | null = null;
   if (!bbox) {
-    await log(`Localizando ${p.city}/${p.state.toUpperCase()} no mapa…`);
+    await log(`Localizando ${placeLabel(p)} no mapa…`);
     areaId = await resolveCityArea(p, fetchImpl);
     await log(areaId ? "Cidade encontrada. Buscando empresas só dentro dela." : "Não achei a cidade exata; buscando pelo nome do município.", areaId ? "ok" : "warn");
   }
@@ -271,6 +297,7 @@ export function mapGooglePlaces(places: unknown[], p: DiscoveryParams): Candidat
     out.push({
       source: "google_places",
       externalId: pl.id,
+      country: marketOf(p.country).id,
       license: "Google Maps Platform Terms",
       restrictions: "Conteúdo (exceto place_id) só pode ficar em cache por até 30 dias.",
       expiresAt,
@@ -302,6 +329,9 @@ export async function fetchGooglePlaces(p: DiscoveryParams, fetchImpl: typeof fe
   const key = env().GOOGLE_PLACES_API_KEY;
   if (!key) throw new Error("GOOGLE_PLACES_API_KEY não configurada");
   const seg = segmentById(p.segment);
+  const market = marketOf(p.country);
+  const where = [p.neighborhood?.trim(), p.city, market.id === "BR" ? p.state : undefined].filter(Boolean).join(", ");
+  const textQuery = `${seg.googleQuery[market.lang]} ${IN_CITY[market.lang]} ${where}`;
   const all: unknown[] = [];
   let pageToken: string | undefined;
   const max = Math.min(p.limit ?? DEFAULT_LIMIT, MAX_LIMIT);
@@ -318,9 +348,9 @@ export async function fetchGooglePlaces(p: DiscoveryParams, fetchImpl: typeof fe
           "places.id,places.displayName,places.formattedAddress,places.nationalPhoneNumber,places.internationalPhoneNumber,places.websiteUri,places.businessStatus,places.location,places.regularOpeningHours.weekdayDescriptions,places.primaryTypeDisplayName,places.rating,places.userRatingCount,places.photos,nextPageToken",
       },
       body: JSON.stringify({
-        textQuery: `${seg.googleQuery} em ${p.neighborhood?.trim() ? `${p.neighborhood.trim()}, ` : ""}${p.city}, ${p.state}`,
-        languageCode: "pt-BR",
-        regionCode: "BR",
+        textQuery,
+        languageCode: market.lang,
+        regionCode: market.id,
         pageSize: Math.min(20, max - all.length),
         ...(pageToken ? { pageToken } : {}),
       }),
@@ -390,7 +420,7 @@ const pick = (r: Record<string, string>, ...keys: string[]) => {
   return undefined;
 };
 
-export function mapCsvRows(rows: Record<string, string>[], defaults: { city?: string; state?: string; segment: SegmentId }): Candidate[] {
+export function mapCsvRows(rows: Record<string, string>[], defaults: { city?: string; state?: string; country?: MarketId; segment: SegmentId }): Candidate[] {
   return rows
     .map((r, i): Candidate | null => {
       const name = pick(r, "nome", "name", "empresa", "razao_social", "nome_fantasia");
@@ -400,6 +430,7 @@ export function mapCsvRows(rows: Record<string, string>[], defaults: { city?: st
       return {
         source: "csv",
         externalId: pick(r, "cnpj", "id") ?? `${name}|${pick(r, "telefone", "phone", "whatsapp") ?? i}`,
+        country: defaults.country,
         license: "Fornecido pelo operador (origem declarada na importação)",
         payload: r,
         name,

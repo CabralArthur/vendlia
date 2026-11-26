@@ -1,4 +1,5 @@
 import type { TemplateId } from "../db/schema";
+import type { Lang } from "@/lib/markets";
 
 export type SegmentId =
   | "barbearia"
@@ -17,7 +18,8 @@ export type Segment = {
   template: TemplateId;
   priority: boolean;
   osm: string[]; // Overpass tag filters
-  googleQuery: string;
+  /** Termo da busca no Google Maps, no idioma do mercado. */
+  googleQuery: Record<Lang, string>;
   defaultServices: string[]; // only used as *suggestions* pending review, never published unverified
 };
 
@@ -28,7 +30,7 @@ export const SEGMENTS: Segment[] = [
     template: "barber",
     priority: true,
     osm: ['["shop"="hairdresser"]["hairdresser"~"barber|men"]', '["shop"="barber"]', '["shop"="hairdresser"]["name"~"[Bb]arb"]'],
-    googleQuery: "barbearia",
+    googleQuery: { "pt-BR": "barbearia", "pt-PT": "barbearia", es: "barbería", en: "barbershop" },
     defaultServices: ["Corte de cabelo", "Barba", "Corte + barba"],
   },
   {
@@ -37,7 +39,7 @@ export const SEGMENTS: Segment[] = [
     template: "barber",
     priority: true,
     osm: ['["shop"="hairdresser"]'],
-    googleQuery: "salão de beleza",
+    googleQuery: { "pt-BR": "salão de beleza", "pt-PT": "salão de cabeleireiro", es: "salón de belleza", en: "hair salon" },
     defaultServices: ["Corte", "Escova", "Coloração"],
   },
   {
@@ -46,7 +48,7 @@ export const SEGMENTS: Segment[] = [
     template: "aesthetics",
     priority: true,
     osm: ['["shop"="beauty"]', '["beauty"]'],
-    googleQuery: "clínica de estética",
+    googleQuery: { "pt-BR": "clínica de estética", "pt-PT": "clínica de estética", es: "centro de estética", en: "beauty salon" },
     defaultServices: ["Limpeza de pele", "Design de sobrancelhas", "Depilação"],
   },
   {
@@ -55,7 +57,7 @@ export const SEGMENTS: Segment[] = [
     template: "aesthetics",
     priority: false,
     osm: ['["amenity"="dentist"]', '["amenity"="clinic"]', '["healthcare"="physiotherapist"]'],
-    googleQuery: "clínica",
+    googleQuery: { "pt-BR": "clínica", "pt-PT": "clínica", es: "clínica", en: "clinic" },
     defaultServices: ["Consultas", "Avaliação"],
   },
   {
@@ -64,7 +66,7 @@ export const SEGMENTS: Segment[] = [
     template: "food",
     priority: false,
     osm: ['["amenity"="restaurant"]', '["amenity"="fast_food"]'],
-    googleQuery: "restaurante",
+    googleQuery: { "pt-BR": "restaurante", "pt-PT": "restaurante", es: "restaurante", en: "restaurant" },
     defaultServices: ["Almoço", "Delivery"],
   },
   {
@@ -73,7 +75,7 @@ export const SEGMENTS: Segment[] = [
     template: "food",
     priority: false,
     osm: ['["amenity"="cafe"]', '["shop"="bakery"]', '["shop"="pastry"]'],
-    googleQuery: "cafeteria",
+    googleQuery: { "pt-BR": "cafeteria", "pt-PT": "café", es: "cafetería", en: "coffee shop" },
     defaultServices: ["Cafés", "Lanches"],
   },
   {
@@ -82,7 +84,7 @@ export const SEGMENTS: Segment[] = [
     template: "auto",
     priority: true,
     osm: ['["shop"="car_repair"]', '["shop"="tyres"]', '["shop"="motorcycle_repair"]', '["craft"="car_repair"]'],
-    googleQuery: "oficina mecânica",
+    googleQuery: { "pt-BR": "oficina mecânica", "pt-PT": "oficina auto", es: "taller mecánico", en: "auto repair shop" },
     defaultServices: ["Revisão", "Troca de óleo", "Freios e suspensão"],
   },
   {
@@ -91,7 +93,7 @@ export const SEGMENTS: Segment[] = [
     template: "services",
     priority: true,
     osm: ['["shop"="pet"]', '["shop"="pet_grooming"]', '["amenity"="veterinary"]'],
-    googleQuery: "pet shop",
+    googleQuery: { "pt-BR": "pet shop", "pt-PT": "loja de animais", es: "tienda de mascotas", en: "pet store" },
     defaultServices: ["Banho e tosa", "Consulta veterinária"],
   },
   {
@@ -100,7 +102,7 @@ export const SEGMENTS: Segment[] = [
     template: "services",
     priority: false,
     osm: ['["shop"="laundry"]', '["shop"="dry_cleaning"]', '["craft"="electrician"]', '["craft"="plumber"]', '["shop"="tailor"]'],
-    googleQuery: "prestador de serviços",
+    googleQuery: { "pt-BR": "prestador de serviços", "pt-PT": "prestador de serviços", es: "servicios profesionales", en: "local services" },
     defaultServices: ["Orçamento sem compromisso"],
   },
 ];

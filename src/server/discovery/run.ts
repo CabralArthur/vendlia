@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { db, discoveryRuns, contactPoints, leads, businesses, businessSources, whatsappInstances, type RunLog } from "../db";
-import { fetchGooglePlaces, fetchOsm, type DiscoveryParams, type LogFn } from "./connectors";
+import { fetchGooglePlaces, fetchOsm, placeLabel, type DiscoveryParams, type LogFn } from "./connectors";
 import { segmentById } from "./segments";
 import { ingestCandidates, rescoreLead } from "./ingest";
 import { notify } from "../events";
@@ -25,7 +25,7 @@ export async function runDiscovery(runId: string, fetchImpl?: typeof fetch, opts
   const log = runLogger(runId);
   await db.update(discoveryRuns).set({ status: "running" }).where(eq(discoveryRuns.id, runId));
   const params = run.params as DiscoveryParams;
-  const label = `${segmentById(params.segment).label} em ${params.neighborhood ? `${params.neighborhood}, ` : ""}${params.city}/${params.state}`;
+  const label = `${segmentById(params.segment).label} em ${params.neighborhood ? `${params.neighborhood}, ` : ""}${placeLabel(params)}`;
   await log(`Busca iniciada: ${label} (${run.source === "google_places" ? "Google Maps" : "OpenStreetMap"}).`);
   try {
     const candidates =

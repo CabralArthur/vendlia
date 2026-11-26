@@ -1,9 +1,10 @@
 import { db, discoveryRuns } from "@/server/db";
 import { enqueue, QUEUES } from "@/server/queue";
 import { env } from "@/server/env";
+import type { MarketId } from "@/lib/markets";
 import type { SegmentId } from "./segments";
 
-export type DiscoveryParams = { source: "osm" | "google_places"; city: string; state: string; segment: SegmentId; neighborhood?: string; limit: number };
+export type DiscoveryParams = { source: "osm" | "google_places"; city: string; state?: string; country?: MarketId; segment: SegmentId; neighborhood?: string; limit: number };
 
 /** Creates a discovery run and queues it. Throws on a missing Google key. */
 export async function startDiscoveryRun(orgId: string, p: DiscoveryParams): Promise<{ runId: string }> {
@@ -13,7 +14,7 @@ export async function startDiscoveryRun(orgId: string, p: DiscoveryParams): Prom
     .values({
       orgId,
       source: p.source,
-      params: { city: p.city, state: p.state, segment: p.segment, limit: p.limit, neighborhood: p.neighborhood },
+      params: { city: p.city, state: p.state, country: p.country ?? "BR", segment: p.segment, limit: p.limit, neighborhood: p.neighborhood },
       logs: [{ t: new Date().toISOString(), msg: "Na fila. A busca começa em instantes.", level: "info" }],
     })
     .returning();

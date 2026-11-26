@@ -15,7 +15,7 @@ import { suggestSearches } from "@/server/ai/prospect";
 import { startDiscoveryRun } from "@/server/discovery/start";
 import { queueOutreach } from "@/server/whatsapp/service";
 import { normalizePhone } from "@/lib/phone";
-import { marketOf } from "@/lib/markets";
+import { marketOf, MARKET_IDS, type MarketId } from "@/lib/markets";
 import { normalizeName, onlyDigits } from "@/lib/text";
 import { UF_DDD, type SegmentId } from "@/server/discovery/segments";
 import { env } from "@/server/env";
@@ -26,9 +26,10 @@ export async function startDiscovery(fd: FormData) {
   const s = await requireSession();
   return act("/discovery", async () => {
     const p = z
-      .object({ source: z.enum(["osm", "google_places"]), city: z.string().min(2), state: z.string().length(2), segment: z.enum(segIds), neighborhood: z.string().max(80).optional(), limit: z.coerce.number().min(5).max(MAX_LIMIT).default(DEFAULT_LIMIT) })
-      .parse({ source: str(fd, "source"), city: str(fd, "city"), state: str(fd, "state").toUpperCase(), segment: str(fd, "segment"), neighborhood: str(fd, "neighborhood") || undefined, limit: str(fd, "limit") || undefined });
-    await startDiscoveryRun(s.orgId, p);
+      .object({ source: z.enum(["osm", "google_places"]), country: z.enum(MARKET_IDS as [MarketId, ...MarketId[]]).default("BR"), city: z.string().min(2), state: z.string().max(2).optional(), segment: z.enum(segIds), neighborhood: z.string().max(80).optional(), limit: z.coerce.number().min(5).max(MAX_LIMIT).default(DEFAULT_LIMIT) })
+      .parse({ source: str(fd, "source"), country: str(fd, "country").toUpperCase() || undefined, city: str(fd, "city"), state: str(fd, "state").toUpperCase() || undefined, segment: str(fd, "segment"), neighborhood: str(fd, "neighborhood") || undefined, limit: str(fd, "limit") || undefined });
+    if (p.country === "BR" && p.state?.length !== 2) throw new Error("Informe a UF.");
+    await startDiscoveryRun(s.orgId, { ...p, state: p.country === "BR" ? p.state : undefined });
     return "Busca iniciada. Acompanhe o andamento abaixo.";
   });
 }

@@ -7,6 +7,10 @@ import { Submit } from "@/components/submit";
 import { SEGMENTS, UF_DDD, segmentById } from "@/server/discovery/segments";
 import { DEFAULT_LIMIT } from "@/server/discovery/connectors";
 import { env } from "@/server/env";
+import { MARKETS, MARKET_IDS } from "@/lib/markets";
+import { agentSettings } from "@/lib/agents";
+import { getOrgSettings } from "@/server/org";
+import { placeLabel } from "@/server/discovery/connectors";
 import { addManualBusiness, importCsv, startDiscovery, suggestSearchesAction } from "../_actions/leads";
 import { getSuggestions } from "@/server/ai/prospect";
 import { llmConfigured } from "@/server/ai/llm";
@@ -41,6 +45,8 @@ export default async function DiscoveryPage({ searchParams }: { searchParams: Pr
   const s = await requireSession();
   const sp = await searchParams;
   const runs = await db.select().from(discoveryRuns).where(eq(discoveryRuns.orgId, s.orgId)).orderBy(desc(discoveryRuns.createdAt)).limit(10);
+  const markets = agentSettings(await getOrgSettings(s.orgId)).markets;
+  const countries = MARKET_IDS.filter((id) => id === "BR" || markets[id]);
   const hasGoogle = !!env().GOOGLE_PLACES_API_KEY;
   const [sugg, aiOn] = [await getSuggestions(s.orgId), llmConfigured()];
   const lastP = (runs[0]?.params ?? null) as { city?: string; state?: string } | null;
@@ -48,7 +54,7 @@ export default async function DiscoveryPage({ searchParams }: { searchParams: Pr
   const hb = await redis().get("vendlia:worker:heartbeat").catch(() => null);
   const workerOk = !!hb && Date.now() - Number(hb) < 3 * 60_000;
   const runViews: RunView[] = runs.map((r) => {
-    const p = r.params as { city: string; state: string; segment: string; neighborhood?: string };
+    const p = r.params as { city: string; state?: string; country?: (typeof MARKET_IDS)[number]; segment: string; neighborhood?: string };
     return {
       id: r.id,
       source: r.source,
@@ -59,7 +65,7 @@ export default async function DiscoveryPage({ searchParams }: { searchParams: Pr
       logs: r.logs,
       createdAt: r.createdAt.toISOString(),
       finishedAt: r.finishedAt?.toISOString() ?? null,
-      label: `${segmentById(p.segment).label} em ${p.neighborhood ? `${p.neighborhood}, ` : ""}${p.city}/${p.state}`,
+      label: `${segmentById(p.segment).label} em ${p.neighborhood ? `${p.neighborhood}, ` : ""}${placeLabel(p)}`,
       segment: p.segment,
     };
   });
@@ -110,11 +116,16 @@ export default async function DiscoveryPage({ searchParams }: { searchParams: Pr
 
       <Card tour="discovery-search" title="Buscar empresas" description="Escolha o tipo de negócio e a cidade. A busca leva cerca de um minuto.">
         <form action={startDiscovery}>
-          <div className="grid gap-4 md:grid-cols-[1.1fr_1.1fr_1fr_88px_auto] md:items-end">
+          <div className="grid gap-4 md:grid-cols-[1.1fr_1fr_1.1fr_1fr_88px_auto] md:items-end">
             <Field label="Tipo de negócio"><SegmentSelect /></Field>
+            <Field label="País">
+              <select className="field" name="country" defaultValue="BR">
+                {countries.map((id) => <option key={id} value={id}>{MARKETS[id].name}</option>)}
+              </select>
+            </Field>
             <Field label="Cidade"><input className="field" name="city" defaultValue="Recife" required placeholder="Ex.: Recife" autoComplete="address-level2" /></Field>
             <Field label="Bairro" optional><input className="field" name="neighborhood" placeholder="Cidade inteira" /></Field>
-            <Field label="UF"><UfSelect /></Field>
+            <Field label="UF (só Brasil)"><UfSelect /></Field>
             <Submit className="btn btn-primary" pendingText="Iniciando…"><Search size={16} /> Buscar</Submit>
           </div>
           <details className="mt-4 group">
