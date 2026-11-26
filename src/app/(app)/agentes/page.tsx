@@ -19,7 +19,8 @@ const STATE: Record<AgentStatus["state"], [string, "neutral" | "green" | "blue" 
 };
 const STAT_LABEL: Record<string, string> = {
   searches: "buscas", qualified: "qualificados", discarded: "descartados", sites: "sites", contacted: "contatados",
-  recovered: "recuperados", gaveUp: "desistências", escalations: "escalados", handoffs: "entregues",
+  recovered: "recuperados", gaveUp: "desistências", escalations: "escalados", handoffs: "entregues", replies: "respostas",
+  edits: "ajustes no site", offers: "propostas",
 };
 const reais = (cents: number) => (cents / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 

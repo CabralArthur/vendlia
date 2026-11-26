@@ -1,7 +1,7 @@
 "use server";
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { requireRole, requireSession } from "@/server/auth";
+import { requireRole } from "@/server/auth";
 import { act, str } from "@/server/action";
 import { db, organizations } from "@/server/db";
 import { AGENTS, agentSettings, defaultAgentSettings, type AgentId, type AgentSettings } from "@/lib/agents";
@@ -45,7 +45,7 @@ export async function toggleAgent(fd: FormData) {
 }
 
 export async function runAgentNow(fd: FormData) {
-  const s = await requireSession();
+  const s = await requireRole("owner", "admin");
   return act("/agentes", async () => {
     const agent: AgentId = check(z.enum(["researcher", "filter", "outreach"]), str(fd, "agent"));
     const cfg = agentSettings(await getOrgSettings(s.orgId));

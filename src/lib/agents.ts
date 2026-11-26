@@ -7,7 +7,7 @@ export const AGENTS: Record<AgentId, { label: string; role: string; schedule: st
   filter: { label: "Filtro", role: "Escolhe os melhores leads e gera as demonstrações.", schedule: "08:30" },
   outreach: { label: "Contato", role: "Envia as mensagens de abordagem e recupera quem não respondeu.", schedule: "09:15" },
   negotiator: { label: "Negociador", role: "Conversa com quem respondeu e negocia dentro dos seus limites.", schedule: null },
-  closer: { label: "Fechamento", role: "Publica o site quando o cliente fecha negócio.", schedule: null },
+  closer: { label: "Fechamento", role: "Entrega a você as conversas prontas para fechar, com um resumo.", schedule: null },
 };
 
 export type AgentSettings = {
