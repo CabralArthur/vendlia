@@ -8,6 +8,7 @@ import { generateLogoForSite, generateSiteForLead } from "../server/sites/servic
 import { AGENT_RUNNERS, AGENT_SCHEDULES, AGENT_TZ, fanOut } from "../server/agents/schedule";
 import { runAgent } from "../server/agents/runtime";
 import { runCloser } from "../server/agents/closer";
+import { negotiate } from "../server/agents/negotiator";
 import { expireTrials } from "../server/billing";
 import { processProviderEvent, queueDueFollowUps, sendQueuedMessage, syncInstances } from "../server/whatsapp/service";
 
@@ -84,6 +85,8 @@ export async function startWorkers(where: "worker" | "web") {
       }
       case "close":
         return runCloser(job.data.orgId, job.data.conversationId, job.data.reason);
+      case "negotiate":
+        return negotiate(job.data.orgId, job.data.conversationId, job.data.messageId);
       default:
         throw new Error(`Tarefa de agente desconhecida: ${job.name}`);
     }

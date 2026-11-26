@@ -26,6 +26,8 @@ import { assertCanSend } from "../billing";
 import { outreachEligibility } from "../scoring";
 import { classifyMessage } from "../ai/classify";
 import { transition, automationMaySpeak } from "../handoff";
+import { shouldNegotiate } from "../agents/negotiator";
+import { agentSettings } from "@/lib/agents";
 import { phoneFromJid, formatBrPhone } from "@/lib/phone";
 import { isDemoInstance } from "@/lib/demo";
 import { INTENT_LABEL } from "@/lib/labels";
@@ -603,6 +605,24 @@ async function handleUpsert(inst: typeof whatsappInstances.$inferSelect, d: Upse
   }
 
   const state: ConversationState = (await db.select({ s: conversations.state }).from(conversations).where(eq(conversations.id, conv.id)))[0]!.s;
+
+  const agents = agentSettings(settings);
+  if (c.intent === "purchase_intent" && agents.enabled && agents.closer.on && state === "AI_ACTIVE") {
+    if (effectiveLeadId) await advanceStage(orgId, effectiveLeadId, "negotiation");
+    await enqueue(QUEUES.agents, "close", { orgId, conversationId: conv.id, reason: "Cliente quer fechar" }, { jobId: `close-${msg.id}` });
+    return;
+  }
+  if (shouldNegotiate(agents, state, c.intent, effectiveLeadId)) {
+    await advanceStage(orgId, effectiveLeadId!, "interested");
+    // Delayed so a burst of messages gets one answer (older jobs see a newer inbound and skip).
+    await enqueue(
+      QUEUES.agents,
+      "negotiate",
+      { orgId, conversationId: conv.id, messageId: msg.id },
+      { jobId: `neg-${msg.id}`, delay: 20_000, attempts: 5, backoff: { type: "exponential", delay: 15_000 } },
+    );
+    return;
+  }
 
   if (c.handoffRequired) {
     if (effectiveLeadId && ["initial_interest", "price_request", "purchase_intent", "negotiation", "demo_request"].includes(c.intent)) {

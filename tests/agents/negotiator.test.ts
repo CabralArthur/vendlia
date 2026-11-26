@@ -1,0 +1,278 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { and, eq } from "drizzle-orm";
+import { db, organizations, businesses, leads, contactPoints, whatsappInstances, conversations, messages, products, proposals, providerEvents, websites, agentActions } from "@/server/db";
+import { defaultOrgSettings } from "@/server/org";
+import { defaultAgentSettings } from "@/lib/agents";
+import { resetEnvCache } from "@/server/env";
+import { redis } from "@/server/redis";
+import { queue, QUEUES } from "@/server/queue";
+import { transition } from "@/server/handoff";
+import { classifyByRules } from "@/server/ai/classify";
+import { generateSiteForLead } from "@/server/sites/service";
+import { intakeEvolutionWebhook, processProviderEvent } from "@/server/whatsapp/service";
+import { negotiate, validateNegotiation, type NegotiationDecision } from "@/server/agents/negotiator";
+import { EvolutionClient } from "@/server/whatsapp/evolution";
+import { resetDb, stubFetch } from "./../helpers";
+
+const LIST = { setupCents: 50000, monthlyCents: 5000 };
+const ctx = (currentOffer: { setupCents: number; monthlyCents: number } | null = null) => ({ list: LIST, maxDiscountPct: 10, currentOffer });
+const dec = (p: Partial<NegotiationDecision>): NegotiationDecision => ({ reply: "Combinado!", action: "reply", reason: "teste", ...p });
+
+describe("validateNegotiation", () => {
+  it("aceita oferta no piso de 10%", () => {
+    expect(validateNegotiation(dec({ action: "offer", offerSetupCents: 45000, offerMonthlyCents: 4500 }), ctx())).toMatchObject({ ok: true });
+  });
+  it("recusa oferta abaixo do piso ou acima da tabela", () => {
+    expect(validateNegotiation(dec({ action: "offer", offerSetupCents: 44999, offerMonthlyCents: 4500 }), ctx())).toEqual({ ok: false, escalate: "Preço fora da faixa" });
+    expect(validateNegotiation(dec({ action: "offer", offerSetupCents: 50001, offerMonthlyCents: 5000 }), ctx())).toEqual({ ok: false, escalate: "Preço fora da faixa" });
+    expect(validateNegotiation(dec({ action: "offer", offerSetupCents: 45000 }), ctx())).toEqual({ ok: false, escalate: "Preço fora da faixa" });
+  });
+  it("oferta sem produto escala", () => {
+    expect(validateNegotiation(dec({ action: "offer", offerSetupCents: 45000, offerMonthlyCents: 4500 }), { ...ctx(), list: null })).toEqual({
+      ok: false,
+      escalate: "Sem produto cadastrado",
+    });
+  });
+  it("valor em R$ não autorizado no texto escala", () => {
+    expect(validateNegotiation(dec({ reply: "Fica R$ 400,00" }), ctx())).toEqual({ ok: false, escalate: "Valor não autorizado na resposta" });
+  });
+  it("valores de tabela, oferta atual e oferta desta decisão são aceitos no texto", () => {
+    expect(validateNegotiation(dec({ reply: "Sai por R$ 500,00 e R$ 50,00/mês" }), ctx())).toMatchObject({ ok: true });
+    expect(validateNegotiation(dec({ reply: "Mantemos R$ 470" }), ctx({ setupCents: 47000, monthlyCents: 5000 }))).toMatchObject({ ok: true });
+    expect(validateNegotiation(dec({ reply: "Faço por R 450,00 + R$ 45,00", action: "offer", offerSetupCents: 45000, offerMonthlyCents: 4500 }), ctx())).toMatchObject({ ok: true });
+    expect(validateNegotiation(dec({ reply: "Fica R$ 1.234,56" }), { ...ctx(), list: { setupCents: 123456, monthlyCents: 5000 } })).toMatchObject({ ok: true });
+  });
+  it("promessa de prazo ou garantia escala", () => {
+    expect(validateNegotiation(dec({ reply: "Entrego em 2 dias" }), ctx())).toEqual({ ok: false, escalate: "Promessa de prazo/garantia" });
+    expect(validateNegotiation(dec({ reply: "Tem garantia total" }), ctx())).toEqual({ ok: false, escalate: "Promessa de prazo/garantia" });
+  });
+  it("cor inválida é removida sem escalar", () => {
+    const r = validateNegotiation(dec({ action: "edit_site", edits: { accent: "red", tagline: "Nova" } }), ctx());
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.decision.edits).toEqual({ tagline: "Nova" });
+  });
+});
+
+/* ------------------------------ Integração ------------------------------ */
+
+const PHONE = "5581999990001";
+const TOKEN = "tok-" + "n".repeat(30);
+let orgId: string;
+let leadId: string;
+let productId: string;
+let seq = 0;
+
+type Llm = { decision?: Partial<NegotiationDecision>; status?: number };
+let llm: Llm = {};
+let prompts: string[] = [];
+
+/** Fake OpenRouter: classification by rules, the configured negotiation decision, and a closing brief. */
+const llmFetch = (async (_url: RequestInfo | URL, init: RequestInit = {}) => {
+  const body = JSON.parse(String(init.body));
+  const system: string = body.messages[0].content;
+  const user: string = body.messages[1].content;
+  let content: unknown;
+  if (system.startsWith("Você classifica")) {
+    const last = user.match(/<ultima_mensagem>\n([\s\S]*)\n<\/ultima_mensagem>/)![1]!;
+    const { model: _m, ...c } = classifyByRules(last);
+    content = c;
+  } else if (system.includes("Negociador")) {
+    prompts.push(user);
+    if (llm.status) return new Response("erro", { status: llm.status });
+    content = dec(llm.decision ?? { reply: "Oi! O site custa R$ 500,00 de implantação." });
+  } else {
+    content = { summary: "Resumo", price: null, requests: [], nextStep: "Ligar" };
+  }
+  return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(content) } }], usage: { prompt_tokens: 10, completion_tokens: 10, cost: 0.0001 } }));
+}) as typeof fetch;
+
+function upsert(text: string) {
+  return {
+    event: "messages.upsert",
+    instance: "neg-main",
+    date_time: new Date().toISOString(),
+    data: { key: { remoteJid: `${PHONE}@s.whatsapp.net`, fromMe: false, id: `IN${++seq}` }, pushName: "Zé", message: { conversation: text }, messageType: "conversation", messageTimestamp: Date.now() / 1000 },
+  };
+}
+
+/** Delivers one inbound message and returns its row. */
+async function deliver(text: string) {
+  const r = await intakeEvolutionWebhook(TOKEN, upsert(text) as never);
+  expect(r.body).toBe("ok");
+  for (const e of await db.select().from(providerEvents)) if (!e.processedAt) await processProviderEvent(e.id, { fetchImpl: llmFetch });
+  const [m] = await db.select().from(messages).where(and(eq(messages.orgId, orgId), eq(messages.providerMessageId, `IN${seq}`)));
+  return m!;
+}
+
+async function conv() {
+  const [c] = await db.select().from(conversations).where(eq(conversations.orgId, orgId));
+  return c!;
+}
+const aiMsgs = () => db.select().from(messages).where(and(eq(messages.orgId, orgId), eq(messages.author, "ai")));
+const job = (id: string) => queue(QUEUES.agents).getJob(id);
+
+async function setup(negotiatorOn: boolean) {
+  await resetDb();
+  process.env.LLM_PROVIDER = "none";
+  delete process.env.OPENROUTER_API_KEY;
+  resetEnvCache();
+  const d = defaultAgentSettings();
+  const agents = { ...d, enabled: true, negotiator: { ...d.negotiator, on: negotiatorOn } };
+  const [o] = await db.insert(organizations).values({ name: "Nego", slug: "nego", unlimited: true, settings: { ...defaultOrgSettings(), agents } }).returning();
+  orgId = o!.id;
+  await db.insert(whatsappInstances).values({ orgId, name: "neg-main", label: "P", status: "open", webhookToken: TOKEN, warmupStartedAt: new Date("2026-01-01") });
+  const [b] = await db.insert(businesses).values({ orgId, name: "Alfa", normalizedName: "alfa", phoneE164: PHONE, city: "Recife", segment: "barbearia" }).returning();
+  await db.insert(contactPoints).values({ orgId, businessId: b!.id, channel: "whatsapp", value: PHONE, waExists: true, permission: "opt_in" });
+  const [l] = await db.insert(leads).values({ orgId, businessId: b!.id, score: 80 }).returning();
+  leadId = l!.id;
+  await generateSiteForLead(orgId, leadId);
+  await db.update(leads).set({ stage: "contacted" }).where(eq(leads.id, leadId));
+  const [p] = await db.insert(products).values({ orgId, name: "Site", description: "Site completo", features: ["Domínio"], setupPriceCents: 50000, monthlyPriceCents: 5000 }).returning();
+  productId = p!.id;
+  process.env.LLM_PROVIDER = "openrouter";
+  process.env.OPENROUTER_API_KEY = "k";
+  resetEnvCache();
+  llm = {};
+  prompts = [];
+}
+
+afterEach(() => {
+  process.env.LLM_PROVIDER = "none";
+  delete process.env.OPENROUTER_API_KEY;
+  resetEnvCache();
+  vi.restoreAllMocks();
+});
+
+describe("Negociador ligado", () => {
+  beforeEach(() => setup(true));
+
+  it("pergunta de preço vira job atrasado e a conversa segue com a IA", async () => {
+    const m = await deliver("quanto custa?");
+    const j = await job(`neg-${m.id}`);
+    expect(j?.name).toBe("negotiate");
+    expect(j?.opts.delay).toBe(20_000);
+    expect((await conv()).state).toBe("AI_ACTIVE");
+    expect(await db.select().from(messages).where(eq(messages.kind, "holding"))).toHaveLength(0);
+    const [l] = await db.select().from(leads).where(eq(leads.id, leadId));
+    expect(l!.stage).toBe("interested");
+  });
+
+  it("três mensagens seguidas geram uma só resposta que considera as três (Review Focus 1)", async () => {
+    const ms = [await deliver("quanto custa?"), await deliver("tem desconto?"), await deliver("e como funciona?")];
+    const c = await conv();
+    for (const m of ms) await negotiate(orgId, c.id, m.id, { fetchImpl: llmFetch });
+    const ai = await aiMsgs();
+    expect(ai).toHaveLength(1);
+    expect(ai[0]!.status).toBe("queued");
+    expect(prompts).toHaveLength(1);
+    for (const t of ["quanto custa?", "tem desconto?", "e como funciona?"]) expect(prompts[0]).toContain(t);
+    const acts = await db.select().from(agentActions).where(eq(agentActions.orgId, orgId));
+    expect(acts.map((a) => a.type)).toEqual(["reply"]);
+    expect(acts[0]!.conversationId).toBe(c.id);
+    expect(acts[0]!.leadId).toBe(leadId);
+  });
+
+  it("oferta dentro da faixa cria proposta e avança o lead", async () => {
+    llm.decision = { action: "offer", reply: "Consigo fazer por R$ 450,00 e R$ 45,00 por mês.", offerSetupCents: 45000, offerMonthlyCents: 4500 };
+    const m = await deliver("tem desconto?");
+    await negotiate(orgId, (await conv()).id, m.id, { fetchImpl: llmFetch });
+    const ps = await db.select().from(proposals).where(eq(proposals.orgId, orgId));
+    expect(ps).toHaveLength(1);
+    expect(ps[0]).toMatchObject({ productId, setupPriceCents: 45000, monthlyPriceCents: 4500, status: "sent" });
+    const [l] = await db.select().from(leads).where(eq(leads.id, leadId));
+    expect(l!.stage).toBe("proposal_sent");
+    expect(await aiMsgs()).toHaveLength(1);
+  });
+
+  it("ajuste do site salva nova versão e manda o link da prévia", async () => {
+    llm.decision = { action: "edit_site", reply: "Pronto, mudei a cor!", edits: { accent: "#112233", instagram: "@alfa" } };
+    const m = await deliver("pode mudar a cor?");
+    await negotiate(orgId, (await conv()).id, m.id, { fetchImpl: llmFetch });
+    const [w] = await db.select().from(websites).where(eq(websites.leadId, leadId));
+    expect(w!.accent).toBe("#112233");
+    expect(w!.content.contact.instagram).toBe("@alfa");
+    expect(w!.version).toBe(2);
+    const [ai] = await aiMsgs();
+    expect(ai!.body).toContain(`/s/${w!.slug}?k=${w!.previewToken}`);
+  });
+
+  it("humano assumiu antes do job: nenhuma resposta da IA (Review Focus 2)", async () => {
+    const m = await deliver("quanto custa?");
+    const c = await conv();
+    await transition(orgId, c.id, "HUMAN_ACTIVE", "teste");
+    await negotiate(orgId, c.id, m.id, { fetchImpl: llmFetch });
+    expect(await aiMsgs()).toHaveLength(0);
+    expect(prompts).toHaveLength(0);
+  });
+
+  it("SAIR cancela a resposta pendente da IA e não cria job novo (Review Focus 3)", async () => {
+    const m = await deliver("quanto custa?");
+    const c = await conv();
+    await negotiate(orgId, c.id, m.id, { fetchImpl: llmFetch });
+    expect((await aiMsgs())[0]!.status).toBe("queued");
+    const stop = await deliver("SAIR");
+    expect((await aiMsgs())[0]!.status).toBe("canceled");
+    expect(await job(`neg-${stop.id}`)).toBeUndefined();
+    expect((await conv()).state).toBe("RESOLVED");
+  });
+
+  it("preço inventado no texto não é enviado e vai para o Fechamento (Review Focus 4)", async () => {
+    llm.decision = { reply: "Faço por R$ 100,00" };
+    const m = await deliver("tem desconto?");
+    await negotiate(orgId, (await conv()).id, m.id, { fetchImpl: llmFetch });
+    expect(await aiMsgs()).toHaveLength(0);
+    expect((await conv()).state).toBe("HUMAN_REQUESTED");
+    const acts = await db.select().from(agentActions).where(and(eq(agentActions.orgId, orgId), eq(agentActions.type, "escalate")));
+    expect(acts[0]!.message).toContain("Valor não autorizado na resposta");
+  });
+
+  it("cliente quer fechar: a resposta sai antes do handoff para o Fechamento", async () => {
+    llm.decision = { action: "close", reply: "Perfeito! Vou te passar para o responsável finalizar.", reason: "Cliente aceitou" };
+    const evo = stubFetch({ "POST /message/sendText/.*": () => ({ key: { id: "OUT1", remoteJid: `${PHONE}@s.whatsapp.net`, fromMe: true }, status: "PENDING" }) });
+    const m = await deliver("tem desconto?");
+    await negotiate(orgId, (await conv()).id, m.id, { fetchImpl: llmFetch, client: new EvolutionClient("http://evolution.test", "k", evo.fetch) });
+    const ai = await aiMsgs();
+    expect(ai).toHaveLength(1);
+    expect(ai[0]!.status).toBe("sent");
+    expect(evo.calls).toHaveLength(1);
+    expect((await conv()).state).toBe("HUMAN_REQUESTED");
+  });
+
+  it("IA fora do ar escala para o humano", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    llm.status = 500;
+    const m = await deliver("quanto custa?");
+    await negotiate(orgId, (await conv()).id, m.id, { fetchImpl: llmFetch });
+    expect(await aiMsgs()).toHaveLength(0);
+    expect((await conv()).state).toBe("HUMAN_REQUESTED");
+  });
+
+  it("limite diário de respostas escala sem chamar a IA", async () => {
+    const m = await deliver("quanto custa?");
+    const c = await conv();
+    const max = defaultAgentSettings().negotiator.maxRepliesPerDay;
+    for (let i = 0; i < max; i++) await db.insert(messages).values({ orgId, conversationId: c.id, direction: "out", author: "ai", kind: "reply", body: "oi", status: "sent", createdAt: new Date(m.createdAt.getTime() - 1000) });
+    await negotiate(orgId, c.id, m.id, { fetchImpl: llmFetch });
+    expect(prompts).toHaveLength(0);
+    expect((await conv()).state).toBe("HUMAN_REQUESTED");
+  });
+
+  it("outra conversa negociando: o job falha para o BullMQ tentar de novo", async () => {
+    const m = await deliver("quanto custa?");
+    await redis().set(`vendlia:agent:${orgId}:negotiator`, "1");
+    await expect(negotiate(orgId, (await conv()).id, m.id, { fetchImpl: llmFetch })).rejects.toThrow("Negociador ocupado");
+    expect(await aiMsgs()).toHaveLength(0);
+  });
+});
+
+describe("Negociador desligado", () => {
+  beforeEach(() => setup(false));
+
+  it("mantém o fluxo atual: handoff e mensagem de espera", async () => {
+    const m = await deliver("quanto custa?");
+    expect(await job(`neg-${m.id}`)).toBeUndefined();
+    expect((await conv()).state).toBe("HUMAN_REQUESTED");
+    const holding = await db.select().from(messages).where(and(eq(messages.orgId, orgId), eq(messages.kind, "holding")));
+    expect(holding).toHaveLength(1);
+  });
+});
