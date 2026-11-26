@@ -9,7 +9,6 @@ import { AGENT_RUNNERS, AGENT_SCHEDULES, AGENT_TZ, fanOut } from "../server/agen
 import { runAgent } from "../server/agents/runtime";
 import { runCloser } from "../server/agents/closer";
 import { negotiate } from "../server/agents/negotiator";
-import { expireTrials } from "../server/billing";
 import { processProviderEvent, queueDueFollowUps, sendQueuedMessage, syncInstances } from "../server/whatsapp/service";
 
 const log = (msg: string, extra?: unknown) =>
@@ -67,8 +66,6 @@ export async function startWorkers(where: "worker" | "web") {
         for (const m of stuck) await enqueue(QUEUES.outbound, "send", { messageId: m.id }, { jobId: `msg-${m.id}` });
         return { requeued: stuck.length };
       }
-      case "expire-trials":
-        return expireTrials();
       case "heartbeat":
         await redis().set("vendlia:worker:heartbeat", Date.now().toString(), "EX", 180);
         return;
@@ -106,8 +103,9 @@ async function schedule() {
   await q.upsertJobScheduler("followups", { pattern: "15 * * * *" }, { name: "followups", opts });
   await q.upsertJobScheduler("sync-instances", { every: 5 * 60_000 }, { name: "sync-instances", opts });
   await q.upsertJobScheduler("requeue-stuck", { every: 10 * 60_000 }, { name: "requeue-stuck", opts });
-  await q.upsertJobScheduler("expire-trials", { every: 60 * 60_000 }, { name: "expire-trials", opts });
-  await q.removeJobScheduler("billing").catch(() => {}); // removed feature (older deploys)
+  // Removed features (older deploys).
+  await q.removeJobScheduler("billing").catch(() => {});
+  await q.removeJobScheduler("expire-trials").catch(() => {});
   await q.upsertJobScheduler("purge-sources", { pattern: "30 6 * * *" }, { name: "purge-sources", opts });
   const aq = queue(QUEUES.agents);
   for (const id of Object.keys(AGENT_SCHEDULES) as (keyof typeof AGENT_SCHEDULES)[]) {

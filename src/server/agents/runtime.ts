@@ -3,7 +3,6 @@ import { eq } from "drizzle-orm";
 import { agentActions, agentRuns, db } from "@/server/db";
 import { redis } from "@/server/redis";
 import { publish } from "@/server/realtime";
-import { access, getOrg } from "@/server/billing";
 import { getOrgSettings } from "@/server/org";
 import { agentSettings, type AgentId, type AgentSettings } from "@/lib/agents";
 
@@ -23,7 +22,7 @@ const LOCK_SECONDS = 900;
 // Deletes the lock only if it still holds our token: a run that outlived the TTL must not free another run's lock.
 const RELEASE = `if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("del", KEYS[1]) else return 0 end`;
 
-/** Runs one agent for one org: checks switches and billing, takes a Redis lock, and records the run and its actions. */
+/** Runs one agent for one org: checks switches, takes a Redis lock, and records the run and its actions. */
 export async function runAgent(
   orgId: string,
   agent: AgentId,
@@ -33,11 +32,6 @@ export async function runAgent(
   const settings = agentSettings(await getOrgSettings(orgId));
   if (!settings.enabled) return { status: "skipped", reason: "Agentes desligados" };
   if (!settings[agent].on) return { status: "skipped", reason: "Agente desligado" };
-  const org = await getOrg(orgId);
-  if (!org.unlimited) {
-    const a = access(org);
-    if (!a.ok) return { status: "skipped", reason: a.reason ?? "Plano sem acesso" };
-  }
 
   const lockKey = `vendlia:agent:${orgId}:${agent}`;
   const token = randomUUID();

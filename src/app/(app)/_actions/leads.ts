@@ -13,7 +13,6 @@ import { setSiteGen } from "@/server/sites/progress";
 import { llmConfigured } from "@/server/ai/llm";
 import { suggestSearches } from "@/server/ai/prospect";
 import { startDiscoveryRun } from "@/server/discovery/start";
-import { assertQuota, consumeQuota, quotaStatus } from "@/server/billing";
 import { queueOutreach } from "@/server/whatsapp/service";
 import { normalizeBrPhone } from "@/lib/phone";
 import { normalizeName, onlyDigits } from "@/lib/text";
@@ -158,7 +157,6 @@ export async function generatePreview(fd: FormData) {
     if (!l) throw new Error("Lead não encontrado");
     const choice = str(fd, "template");
     const mode = !choice || choice === "ai" ? "ai" : "template";
-    if (mode === "ai" && llmConfigured()) await assertQuota(s.orgId, "site");
     const template = mode === "template" ? choice : undefined;
     await setSiteGen(leadId, { status: "queued", step: "", mode: mode === "ai" && llmConfigured() ? "ai" : "template", startedAt: Date.now() });
     await enqueue(QUEUES.sites, "generate", { orgId: s.orgId, leadId, mode, template }, { jobId: `site-${leadId}-${Date.now()}`, attempts: 1 });
@@ -179,14 +177,6 @@ export async function bulkAction(fd: FormData) {
     const owned = await db.select({ id: leads.id }).from(leads).where(and(eq(leads.orgId, s.orgId), inArray(leads.id, list)));
     const op = str(fd, "op");
     if (op === "preview") {
-      if (llmConfigured()) {
-        const q = await quotaStatus(s.orgId);
-        if (!q.unlimited) {
-          if (!q.access.ok) throw new Error(q.access.reason);
-          const left = q.limit.site + q.extraSites - q.used.site;
-          if (owned.length > left) throw new Error(left > 0 ? `Seu plano ainda tem ${left} ${left === 1 ? "site com IA" : "sites com IA"} este mês. Selecione até ${left} empresas.` : "Você já usou os sites com IA do seu plano este mês. Gere com o modelo pronto (na página do lead), compre um pacote ou mude de plano.");
-        }
-      }
       for (const l of owned) {
         await setSiteGen(l.id, { status: "queued", step: "", mode: llmConfigured() ? "ai" : "template", startedAt: Date.now() });
         await enqueue(QUEUES.sites, "generate", { orgId: s.orgId, leadId: l.id, mode: "ai" }, { jobId: `site-${l.id}-${Date.now()}`, attempts: 1 });
@@ -266,8 +256,6 @@ export async function suggestSearchesAction(fd: FormData) {
   const s = await requireSession();
   return act("/discovery#sugestoes", async () => {
     if (!llmConfigured()) throw new Error("Configure a OPENROUTER_API_KEY no Railway para usar as sugestões da IA.");
-    const q = await quotaStatus(s.orgId);
-    if (!q.access.ok) throw new Error(q.access.reason);
     const city = str(fd, "city");
     const state = str(fd, "state").toUpperCase();
     if (city.length < 2 || state.length !== 2) throw new Error("Informe a cidade e a UF.");

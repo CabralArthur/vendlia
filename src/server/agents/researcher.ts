@@ -1,7 +1,6 @@
 import { and, eq, gte } from "drizzle-orm";
 import { db, discoveryRuns } from "@/server/db";
 import { env } from "@/server/env";
-import { QuotaError } from "@/server/billing";
 import { suggestSearches, type SearchSuggestion } from "@/server/ai/prospect";
 import { SEGMENTS, segmentById } from "@/server/discovery/segments";
 import { startDiscoveryRun } from "@/server/discovery/start";
@@ -35,15 +34,7 @@ export async function runResearcher(ctx: AgentCtx, fetchImpl?: typeof fetch): Pr
   for (const c of candidates) {
     if (searches >= searchesPerDay) break;
     if (seen.has(keyOf(c))) continue;
-    try {
-      await startDiscoveryRun(ctx.orgId, { source, city: c.city, state: c.state, segment: c.segment, neighborhood: c.neighborhood, limit: LIMIT });
-    } catch (e) {
-      if (e instanceof QuotaError) {
-        await ctx.log("quota", e.message);
-        break;
-      }
-      throw e;
-    }
+    await startDiscoveryRun(ctx.orgId, { source, city: c.city, state: c.state, segment: c.segment, neighborhood: c.neighborhood, limit: LIMIT });
     seen.add(keyOf(c));
     searches++;
     await ctx.log("search", `${segmentById(c.segment).label} em ${c.neighborhood ? `${c.neighborhood}, ` : ""}${c.city}/${c.state} — ${c.reason}`);

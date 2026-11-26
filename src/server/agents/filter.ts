@@ -1,7 +1,6 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { businesses, db, leads } from "@/server/db";
-import { QuotaError, assertQuota } from "@/server/billing";
 import { llmConfigured, llmJson } from "@/server/ai/llm";
 import { setStage } from "@/server/events";
 import { QUEUES, enqueue } from "@/server/queue";
@@ -84,18 +83,9 @@ export async function runFilter(ctx: AgentCtx, fetchImpl?: typeof fetch): Promis
   let qualified = 0;
   let discarded = 0;
   let sites = 0;
-  let quotaHit = false;
 
   const queueSite = async (c: Candidate): Promise<boolean> => {
-    if (sites >= sitesPerDay || quotaHit) return false;
-    try {
-      await assertQuota(orgId, "site");
-    } catch (e) {
-      if (!(e instanceof QuotaError)) throw e;
-      quotaHit = true;
-      await ctx.log("quota", e.message);
-      return false;
-    }
+    if (sites >= sitesPerDay) return false;
     // Same as the manual action: the flag lets the lead page show progress and keeps a second run from queueing it again.
     await setSiteGen(c.id, { status: "queued", step: "", mode: llmConfigured() ? "ai" : "template", startedAt: Date.now() });
     await enqueue(QUEUES.sites, "generate", { orgId, leadId: c.id, mode: "ai" }, { jobId: `site-${c.id}-${Date.now()}`, attempts: 1 });

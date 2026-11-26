@@ -22,7 +22,6 @@ import { redis } from "../redis";
 import { publish } from "../realtime";
 import { advanceStage, logLeadEvent, notify, setStage } from "../events";
 import { getOrgSettings } from "../org";
-import { assertCanSend } from "../billing";
 import { outreachEligibility } from "../scoring";
 import { classifyMessage } from "../ai/classify";
 import { transition, automationMaySpeak } from "../handoff";
@@ -137,11 +136,6 @@ export async function queueOutreach(orgId: string, leadId: string, actorId: stri
   if (!row) return { ok: false, reason: "Lead não encontrado" };
   const { lead, business } = row;
   if (business.isDemo) return { ok: false, reason: "Lead de exemplo — não envia mensagens" };
-  try {
-    await assertCanSend(orgId);
-  } catch (e) {
-    return { ok: false, reason: e instanceof Error ? e.message : "Plano sem envio automático" };
-  }
   const [site] = await db.select().from(websites).where(eq(websites.leadId, leadId)).orderBy(desc(websites.createdAt)).limit(1);
   const [cp] = await db
     .select()
