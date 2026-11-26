@@ -502,6 +502,23 @@ async function findLeadByPhone(orgId: string, phone: string) {
   return r?.leadId ?? null;
 }
 
+/** Lost reasons set by the agents, not by a person: a lead lost this way is reopened when it replies. */
+function lostByAgent(reason: string | null) {
+  return reason === "Sem resposta" || !!reason?.startsWith("Filtro:");
+}
+
+/** A lead the agents gave up on (no reply, or discarded by the Filtro) that writes back is reopened as "replied". */
+async function reopenAutoLost(orgId: string, leadId: string) {
+  const [l] = await db.select({ stage: leads.stage, lostReason: leads.lostReason }).from(leads).where(and(eq(leads.id, leadId), eq(leads.orgId, orgId)));
+  if (l?.stage !== "lost" || !lostByAgent(l.lostReason)) return;
+  const reopened = await db
+    .update(leads)
+    .set({ lostReason: null })
+    .where(and(eq(leads.id, leadId), eq(leads.orgId, orgId), eq(leads.stage, "lost")))
+    .returning({ id: leads.id });
+  if (reopened.length) await setStage(orgId, leadId, "replied", null, "lost");
+}
+
 async function handleUpsert(inst: typeof whatsappInstances.$inferSelect, d: UpsertData, fetchImpl?: typeof fetch) {
   if (!d?.key?.id) return;
   const jid = resolveJid(d.key);
@@ -545,6 +562,7 @@ async function handleUpsert(inst: typeof whatsappInstances.$inferSelect, d: Upse
 
   const effectiveLeadId = conv.leadId ?? leadId;
   if (effectiveLeadId) {
+    await reopenAutoLost(orgId, effectiveLeadId);
     await advanceStage(orgId, effectiveLeadId, "replied");
     await logLeadEvent(orgId, effectiveLeadId, "inbound", `Mensagem recebida: "${text.slice(0, 120)}"`, { messageId: msg.id });
   }

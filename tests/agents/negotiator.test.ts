@@ -398,3 +398,29 @@ describe("Fechamento ligado", () => {
     expect(holding[0]!.status).toBe("queued");
   });
 });
+
+describe("Lead perdido pelos agentes responde", () => {
+  beforeEach(() => setup(false));
+  const lead = async () => (await db.select().from(leads).where(eq(leads.id, leadId)))[0]!;
+
+  it.each(["Sem resposta", "Filtro: poucas chances"])("reabre lead perdido com motivo \"%s\"", async (lostReason) => {
+    await db.update(leads).set({ stage: "lost", lostReason }).where(eq(leads.id, leadId));
+    await deliver("oi, ainda dá pra ver o site?");
+    const l = await lead();
+    expect(l.stage).not.toBe("lost");
+    expect(l.lostReason).toBeNull();
+  });
+
+  it.each([
+    ["lost", "Marcado manualmente"],
+    ["lost", "Descartado pelo operador"],
+    ["won", null],
+    ["do_not_contact", null],
+  ] as const)("não reabre lead em %s (%s)", async (stage, lostReason) => {
+    await db.update(leads).set({ stage, lostReason }).where(eq(leads.id, leadId));
+    await deliver("oi, ainda dá pra ver o site?");
+    const l = await lead();
+    expect(l.stage).toBe(stage);
+    expect(l.lostReason).toBe(lostReason);
+  });
+});
