@@ -211,3 +211,45 @@ describe("Google rating and photos", () => {
     expect(scoreLead({ ...base, rating: 3, ratingCount: 40 }).score).toBeLessThan(plain);
   });
 });
+
+describe("opt-out pt-BR sem falso positivo", () => {
+  it("frases comuns com parece/sair/remover/bloquear/spam não suprimem o lead", () => {
+    for (const x of [
+      "Parece ótimo, quanto custa?",
+      "Pareceu legal",
+      "O site vai sair quando?",
+      "Pode sair hoje?",
+      "o site pode sair?",
+      "Quero remover a foto do banner",
+      "Pode remover o telefone antigo?",
+      "dá pra bloquear o horário de domingo?",
+      "isso é spam?",
+      "me tira uma dúvida: tem domínio?",
+    ]) {
+      expect(classifyByRules(x).intent, x).not.toBe("stop_request");
+    }
+  });
+  it("pedidos reais de parar continuam valendo", () => {
+    for (const x of [
+      "SAIR",
+      "sair",
+      "Parar",
+      "pare",
+      "Pare de me mandar mensagem",
+      "para de me mandar isso",
+      "me tira da lista",
+      "me tira dessa lista por favor",
+      "quero sair da lista",
+      "remove o meu número",
+      "remova meu contato",
+      "spam",
+      "vou te bloquear",
+      "bloqueado",
+      "por favor não me mande mais mensagem",
+      "não quero receber",
+      "quero me descadastrar",
+    ]) {
+      expect(classifyByRules(x).intent, x).toBe("stop_request");
+    }
+  });
+});

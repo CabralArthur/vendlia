@@ -36,8 +36,14 @@ export const HANDOFF_INTENTS: Intent[] = [
  */
 const STOP_RE = new RegExp(
   [
-    String.raw`\b(sair|parar|pare|stop|remov|descadastr|nao (me )?(mande|envie|chame)|nao quero (mais )?(receber|mensage)|bloque|denunci|spam)`,
-    String.raw`^\W*(cancelar|cancel|baja|stop|unsubscribe|sair|parar|no more messages)\W*(por favor|porfa|pls|please)?\W*$`,
+    // "sair", "parar", "remover", "bloquear" e "spam" aparecem em frases comuns ("o site vai sair quando?",
+    // "quero remover a foto", "isso é spam?"); no meio da frase só valem com um objeto de contato/lista.
+    String.raw`\b(pare|parem|para|parar) de (me |nos )?(mandar|enviar|chamar|escrever|encher|incomodar|perturbar)`,
+    String.raw`\bpare\b\W*(por favor|pf|pfv)?\W*$|\b(quero|queria|favor) (parar|sair)\W*$`,
+    String.raw`\bsair (da|dessa|desta) (sua )?lista|\bme (tira|tire|retira|retire|remove|remova|exclui|exclua) (da|dessa|desta|do|dos) (sua |seu |seus )?(lista|contatos|cadastro)`,
+    String.raw`\b(me (remove|remova|exclui|exclua))\W*$|\bremov\w* (o )?(meu|este|esse|nosso) (numero|contato|telefone|whats\w*)`,
+    String.raw`\b(stop|descadastr|nao (me )?(mande|envie|chame)|nao quero (mais )?(receber|mensage)|denunci|vou (te |lhe )?bloque)`,
+    String.raw`^\W*(cancelar|cancel|baja|stop|unsubscribe|sair|parar|pare|spam|bloquear|bloqueado|bloqueei|no more messages)\W*(por favor|porfa|pls|please)?\W*$`,
     String.raw`\b(dar(me|nos)? de baja|cancelar (la |mi |nuestra )?suscripci|no me (escriban|escribas|manden|mandes|contacten|contactes|envien|envies|molesten|molestes)(\W*$|\s+(mensajes|mas|nunca|ya)\b)|no quiero recibir (mensajes|mas)\b|dej(a|an|en) de (escribirme|mandarme|enviarme|escribir|mandar|molestar|enviar)|unsubscribe me|stop (texting|messaging|sending|emailing|contacting)|(do not|dont|don't) (text|message|contact|email) me (again|anymore|any more))`,
   ].join("|"),
 );
