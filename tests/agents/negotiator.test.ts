@@ -65,6 +65,52 @@ describe("validateNegotiation", () => {
     expect(validateNegotiation(dec({ action: "edit_site", edits: { heroSubtitle: "Satisfação garantida" } }), ctx())).toEqual({ ok: false, escalate: "Promessa de prazo/garantia" });
     expect(validateNegotiation(dec({ action: "edit_site", edits: { heroTitle: "Corte por R$ 500,00" } }), ctx())).toMatchObject({ ok: true });
   });
+  it("número sem moeda perto de palavra de preço também é checado", () => {
+    for (const reply of ["Faço por 397 à vista", "Dá pra fazer em 2x de 248,50", "Fica 397 no total", "Sai por 300"]) {
+      expect(validateNegotiation(dec({ reply }), ctx()), reply).toEqual({ ok: false, escalate: "Valor não autorizado na resposta" });
+    }
+    expect(validateNegotiation(dec({ reply: "Faço por 500 à vista" }), ctx())).toMatchObject({ ok: true });
+    expect(validateNegotiation(dec({ reply: "Temos 3 modelos e 12 cores" }), ctx())).toMatchObject({ ok: true });
+  });
+  it("sufixos e siglas de moeda e gírias contam como valor", () => {
+    for (const reply of ["Fica BRL 397", "Fica 397 R$", "São 397 contos", "Fica R$ ３９７"]) {
+      expect(validateNegotiation(dec({ reply }), ctx()), reply).toMatchObject({ ok: false });
+    }
+    expect(validateNegotiation(dec({ reply: "Fica BRL 500" }), ctx())).toMatchObject({ ok: true });
+    expect(validateNegotiation(dec({ reply: "Fica 500 R$" }), ctx())).toMatchObject({ ok: true });
+    expect(validateNegotiation(dec({ reply: "Fica R$ ５００" }), ctx())).toMatchObject({ ok: true });
+    const usd = { ...ctx(), list: { setupCents: 29900, monthlyCents: 2900 }, currency: "USD" as const, lang: "en" as const };
+    for (const reply of ["It's 300$", "Just 300 bucks", "Only 300 USD"]) {
+      expect(validateNegotiation(dec({ reply }), usd), reply).toMatchObject({ ok: false });
+    }
+    expect(validateNegotiation(dec({ reply: "Son 300 pavos" }), { ...usd, lang: "es" as const })).toMatchObject({ ok: false });
+  });
+  it("valor por extenso escala", () => {
+    expect(validateNegotiation(dec({ reply: "Faço por quatrocentos reais" }), ctx())).toMatchObject({ ok: false });
+    expect(validateNegotiation(dec({ reply: "Fica quatrocentos e noventa e sete reais" }), ctx())).toMatchObject({ ok: false });
+    expect(validateNegotiation(dec({ reply: "Son trescientos dólares" }), { ...ctx(), currency: "USD" as const, lang: "es" as const })).toMatchObject({ ok: false });
+    expect(validateNegotiation(dec({ reply: "Os valores são em reais" }), ctx())).toMatchObject({ ok: true });
+  });
+  it("cada valor casa com o seu papel: implantação ou mensalidade", () => {
+    expect(validateNegotiation(dec({ reply: "R$ 50 o site completo" }), ctx())).toEqual({ ok: false, escalate: "Valor não autorizado na resposta" });
+    expect(validateNegotiation(dec({ reply: "Fica R$ 50 + R$ 500/mês" }), ctx())).toEqual({ ok: false, escalate: "Valor não autorizado na resposta" });
+    expect(validateNegotiation(dec({ reply: "A mensalidade é R$ 500" }), ctx())).toEqual({ ok: false, escalate: "Valor não autorizado na resposta" });
+    expect(validateNegotiation(dec({ reply: "Fica R$ 500 + R$ 50/mês" }), ctx())).toMatchObject({ ok: true });
+    expect(validateNegotiation(dec({ reply: "A mensalidade fica R$ 50 e a implantação R$ 500" }), ctx())).toMatchObject({ ok: true });
+    expect(validateNegotiation(dec({ reply: "R$ 500 o site completo" }), ctx())).toMatchObject({ ok: true });
+  });
+  it("grátis, metade e equivalentes escalam", () => {
+    for (const reply of ["O primeiro mês é grátis", "Faço de graça", "Faço pela metade do preço", "First month free", "Half price today", "El primer mes gratis", "Sin costo la instalación"]) {
+      expect(validateNegotiation(dec({ reply }), ctx()), reply).toMatchObject({ ok: false });
+      expect(validateNegotiation(dec({ reply, action: "offer", offerSetupCents: 45000, offerMonthlyCents: 4500 }), ctx()), reply).toMatchObject({ ok: false });
+    }
+    expect(validateNegotiation(dec({ reply: "Feel free to ask anything!" }), { ...ctx(), currency: "USD" as const, lang: "en" as const })).toMatchObject({ ok: true });
+  });
+  it("desconto máximo fora de 0–90% é limitado", () => {
+    expect(validateNegotiation(dec({ action: "offer", offerSetupCents: 0, offerMonthlyCents: 0 }), { ...ctx(), maxDiscountPct: 150 })).toEqual({ ok: false, escalate: "Preço fora da faixa" });
+    expect(validateNegotiation(dec({ action: "offer", offerSetupCents: 5000, offerMonthlyCents: 500 }), { ...ctx(), maxDiscountPct: 90 })).toMatchObject({ ok: true });
+    expect(validateNegotiation(dec({ action: "offer", offerSetupCents: 50000, offerMonthlyCents: 5000 }), { ...ctx(), maxDiscountPct: -20 })).toMatchObject({ ok: true });
+  });
   it("cor inválida é removida sem escalar", () => {
     const r = validateNegotiation(dec({ action: "edit_site", edits: { accent: "red", tagline: "Nova" } }), ctx());
     expect(r.ok).toBe(true);

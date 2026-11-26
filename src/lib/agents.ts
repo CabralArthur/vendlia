@@ -36,6 +36,13 @@ export function defaultAgentSettings(): AgentSettings {
   };
 }
 
+/** Maximum discount the Negotiator may give, kept within 0–90% whatever was saved. */
+export function clampDiscountPct(n: unknown): number {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return defaultAgentSettings().negotiator.maxDiscountPct;
+  return Math.min(90, Math.max(0, v));
+}
+
 export function agentSettings(s: OrgSettings): AgentSettings {
   const d = defaultAgentSettings();
   const a = s.agents ?? {};
@@ -44,7 +51,7 @@ export function agentSettings(s: OrgSettings): AgentSettings {
     researcher: { ...d.researcher, ...a.researcher },
     filter: { ...d.filter, ...a.filter },
     outreach: { ...d.outreach, ...a.outreach },
-    negotiator: { ...d.negotiator, ...a.negotiator },
+    negotiator: { ...d.negotiator, ...a.negotiator, maxDiscountPct: clampDiscountPct(a.negotiator?.maxDiscountPct ?? d.negotiator.maxDiscountPct) },
     closer: { ...d.closer, ...a.closer },
     markets: { ...d.markets, ...a.markets },
   };

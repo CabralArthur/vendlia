@@ -8,10 +8,10 @@ import { saveSiteEdit } from "@/server/sites/service";
 import { previewUrl, queueReply, sendQueuedMessage } from "@/server/whatsapp/service";
 import type { EvolutionClient } from "@/server/whatsapp/evolution";
 import { TZ_OFFSET_HOURS } from "@/server/whatsapp/limits";
-import { formatMoney, randomToken } from "@/lib/text";
+import { formatMoney, randomToken, stripAccents } from "@/lib/text";
 import { LANG_NAME } from "@/lib/i18n";
 import { DEFAULT_PRICES, marketOf, type Currency, type Lang } from "@/lib/markets";
-import type { AgentSettings } from "@/lib/agents";
+import { clampDiscountPct, type AgentSettings } from "@/lib/agents";
 import { runAgent, type AgentCtx, type AgentOutcome } from "./runtime";
 import { runCloser } from "./closer";
 import { getActiveProduct } from "./status";
@@ -63,12 +63,12 @@ type MoneyClass = Currency | "OTHER";
 
 /** Amount patterns per currency (besides the "$" family below); "OTHER" are currencies no market uses (always escalate). */
 const MONEY: Record<MoneyClass, RegExp[]> = {
-  BRL: [money(String.raw`\bRS\s*{N}`, "gi"), money(String.raw`{N}\s*(?:reais|real)\b`, "gi")],
-  USD: [money(String.raw`\bUSD\s*{N}`, "gi"), money(String.raw`{N}\s*(?:d[oó]lar(?:es)?|dolares|dollars?|dls|dlls|USD)\b`, "gi")],
+  BRL: [money(String.raw`\b(?:RS|BRL)\s*{N}`, "gi"), money(String.raw`{N}\s*(?:(?:reais|real|contos|BRL)\b|R\$)`, "gi")],
+  USD: [money(String.raw`\bUSD\s*{N}`, "gi"), money(String.raw`{N}\s*(?:d[oó]lar(?:es)?|dolares|dollars?|bucks|dls|dlls|USD)\b`, "gi")],
   EUR: [money(String.raw`€\s*{N}`), money(String.raw`\bEUR\s*{N}`, "gi"), money(String.raw`{N}\s*(?:€|euros?\b|EUR\b)`, "gi")],
   OTHER: [
     money(String.raw`\b(?:MXN|COP|ARS|CLP|PEN|GBP)\s*{N}`, "gi"),
-    money(String.raw`{N}\s*(?:MXN|COP|ARS|CLP|PEN|GBP|pesos?|soles?|libras?)\b`, "gi"),
+    money(String.raw`{N}\s*(?:MXN|COP|ARS|CLP|PEN|GBP|pesos?|soles?|libras?|pavos|mangos)\b`, "gi"),
     money(String.raw`(?<![\p{L}\d])S\/\s*{N}`, "giu"),
     money(String.raw`£\s*{N}`),
     money(String.raw`{N}\s*£`),
@@ -87,15 +87,68 @@ function dollarClass(pre: string, post: string): MoneyClass | "BARE" {
   return USD_SIGNS.has(sign) ? "USD" : "OTHER";
 }
 
-/** All amounts in a text, with the currency each one is written in. */
-function amountsIn(text: string): { cur: MoneyClass | "BARE"; raw: string }[] {
-  const out: { cur: MoneyClass | "BARE"; raw: string }[] = [];
-  for (const m of text.matchAll(DOLLAR_SIGN)) out.push({ cur: dollarClass(m[1]!, m[2]!), raw: m[3]! });
+/** "300$": a "$" right after the number (not before another number). */
+const DOLLAR_SUFFIX = money(String.raw`{N}\s*[$＄](?!\s*\d)`, "g");
+
+/** A number with no currency next to a price word ("por 397 à vista", "2x de 248,50"): read as a price. */
+const PRICED_NUMBER = money(
+  String.raw`(?:\b(?:por|pela|pelo|fica|ficaria|sai|sale|saldr[ií]a|custa|cuesta|cobro|cobramos|vale|for|costs?|only|just|solo)\s+|(?<=\d)\s*x\s*(?:de\s+)?)(?<![\d.,])(?=\d{2})({N})(?!\s*(?:%|[.,]?\d))`,
+  "giu",
+);
+const NUMBER_THEN_CASH = money(String.raw`(?<![\p{L}\d.,/])(?=\d{2})({N})\s*(?:[àa] vista|al contado|upfront)`, "giu");
+
+type Amount = { cur: MoneyClass | "BARE" | "NONE"; raw: string; start: number; end: number };
+
+/** All amounts in a text, with the currency each one is written in ("NONE": a bare number used as a price). */
+function amountsIn(text: string): Amount[] {
+  const out: Amount[] = [];
+  const at = (m: RegExpMatchArray, cur: Amount["cur"], raw: string) => {
+    const start = m.index! + m[0].indexOf(raw);
+    out.push({ cur, raw, start, end: start + raw.length });
+  };
+  for (const m of text.matchAll(DOLLAR_SIGN)) at(m, dollarClass(m[1]!, m[2]!), m[3]!);
+  for (const m of text.matchAll(DOLLAR_SUFFIX)) at(m, "BARE", m[1]!);
   for (const [cur, patterns] of Object.entries(MONEY) as [MoneyClass, RegExp[]][]) {
-    for (const re of patterns) for (const m of text.matchAll(re)) out.push({ cur, raw: m[1]! });
+    for (const re of patterns) for (const m of text.matchAll(re)) at(m, cur, m[1]!);
+  }
+  const withCurrency = [...out];
+  for (const re of [PRICED_NUMBER, NUMBER_THEN_CASH]) {
+    for (const m of text.matchAll(re)) {
+      const start = m.index! + m[0].lastIndexOf(m[1]!);
+      if (withCurrency.some((a) => start < a.end && a.start < start + m[1]!.length)) continue;
+      if (out.some((a) => a.start === start)) continue;
+      out.push({ cur: "NONE", raw: m[1]!, start, end: start + m[1]!.length });
+    }
   }
   return out;
 }
+
+const MONTHLY_AFTER = /^[^\p{L}\d]{0,4}(?:(?:\/|por|ao|al|a|per|each|cada|every)\s*)?(?:m[eê]s|month|mo|mensais|mensal|mensuales?|monthly)(?!\p{L})/iu;
+const MONTHLY_BEFORE = /(?:mensalidade|mensal|mensualidad|mensual|monthly|per month|por m[eê]s|al mes)[^\d]{0,25}$/iu;
+const SETUP_AFTER = /^[^\p{L}\d]{0,4}(?:(?:de|da|do|pela|pelo|para|por|o|a|the|for|el|la|in|no|na|en)\s+)*(?:implanta|instala|setup|set up|site|total|upfront|one[- ]time|entrada|implementaci|contado|[àa] vista|pago [uú]nico)/iu;
+const SETUP_BEFORE = /(?:implanta\p{L}*|instala\p{L}*|setup|set up|site completo|total|entrada|upfront|implementaci\p{L}*)[^\d]{0,25}$/iu;
+
+/** Whether an amount is written as the monthly fee, the setup price, or either. */
+function roleOf(text: string, a: Amount, hasMonthly: boolean): "monthly" | "setup" | "any" {
+  const after = text.slice(a.end, a.end + 30);
+  const before = text.slice(Math.max(0, a.start - 40), a.start);
+  if (MONTHLY_AFTER.test(after)) return "monthly";
+  if (SETUP_AFTER.test(after)) return "setup";
+  if (MONTHLY_BEFORE.test(before)) return "monthly";
+  if (SETUP_BEFORE.test(before)) return "setup";
+  // "X + Y/mês": once one amount is the monthly fee, the others are the setup price.
+  return hasMonthly ? "setup" : "any";
+}
+
+/** Price numbers written out in words (pt, es, en) followed by a currency word. */
+const NUMBER_WORD = String.raw`(?:dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|quatorze|catorze|quinze|dezesseis|dezessete|dezoito|dezenove|vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa|cem|cento|duzent\p{L}*|trezent\p{L}*|quatrocent\p{L}*|quinhent\p{L}*|seiscent\p{L}*|setecent\p{L}*|oitocent\p{L}*|novecent\p{L}*|mil|cuatro|siete|ocho|nueve|diez|veinte|treinta|cuarenta|cincuenta|sesenta|ochenta|cien|ciento|doscient\p{L}*|trescient\p{L}*|cuatrocient\p{L}*|quinient\p{L}*|setecient\p{L}*|ochocient\p{L}*|novecient\p{L}*|two|three|four|five|six|seven|eight|nine|ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)`;
+const SPELLED_PRICE = new RegExp(
+  String.raw`(?<!\p{L})${NUMBER_WORD}(?!\p{L})(?:[\s-]+\p{L}+){0,5}?[\s-]+(?:reais|real|contos|dolares|dolar|dollars?|bucks|euros?|pesos?|pavos)(?!\p{L})`,
+  "iu",
+);
+
+/** Free or half price said in words: a price change no offer field can carry. */
+const FREE_WORDS = /(?<!\p{L})(?:gratis|de graca|metade|mitad|half|sin costo|sin cargo)(?!\p{L})|(?<!feel\s)(?<!\p{L})free(?!\p{L})(?!\s+to\b)/iu;
 
 /**
  * Amount to cents in the language's number format: "1,234.56" (en) or "1.234,56" (pt/es).
@@ -120,31 +173,48 @@ export function validateNegotiation(
 ): { ok: true; decision: NegotiationDecision } | { ok: false; escalate: string } {
   const currency = ctx.currency ?? "BRL";
   const lang = ctx.lang ?? "pt-BR";
-  const allowed: number[] = [];
-  if (ctx.list) allowed.push(ctx.list.setupCents, ctx.list.monthlyCents);
-  if (ctx.currentOffer) allowed.push(ctx.currentOffer.setupCents, ctx.currentOffer.monthlyCents);
+  const setupAllowed: number[] = [];
+  const monthlyAllowed: number[] = [];
+  const allow = (p: Prices) => {
+    setupAllowed.push(p.setupCents);
+    monthlyAllowed.push(p.monthlyCents);
+  };
+  if (ctx.list) allow(ctx.list);
+  if (ctx.currentOffer) allow(ctx.currentOffer);
 
   if (d.action === "offer") {
     if (!ctx.list) return { ok: false, escalate: "Sem produto cadastrado" };
-    const factor = 1 - ctx.maxDiscountPct / 100;
+    const factor = 1 - clampDiscountPct(ctx.maxDiscountPct) / 100;
     const inRange = (v: number | undefined, list: number) => v !== undefined && v >= Math.floor(list * factor) && v <= list;
     if (!inRange(d.offerSetupCents, ctx.list.setupCents) || !inRange(d.offerMonthlyCents, ctx.list.monthlyCents)) {
       return { ok: false, escalate: "Preço fora da faixa" };
     }
-    allowed.push(d.offerSetupCents!, d.offerMonthlyCents!);
+    allow({ setupCents: d.offerSetupCents!, monthlyCents: d.offerMonthlyCents! });
   }
 
   // The site copy is client-facing too, so it gets the same checks as the reply.
-  const texts = [d.reply, d.edits?.tagline, d.edits?.heroTitle, d.edits?.heroSubtitle, d.edits?.about].filter((t): t is string => !!t);
+  // NFKC turns fullwidth digits and signs ("３９７", "＄") into plain ones.
+  const texts = [d.reply, d.edits?.tagline, d.edits?.heroTitle, d.edits?.heroSubtitle, d.edits?.about]
+    .filter((t): t is string => !!t)
+    .map((t) => t.normalize("NFKC"));
   for (const text of texts) {
-    for (const a of amountsIn(text)) {
+    const amounts = amountsIn(text);
+    const roles = amounts.map((a) => roleOf(text, a, false));
+    const hasMonthly = roles.includes("monthly");
+    for (const [i, a] of amounts.entries()) {
       // A bare "$" is a dollar only in English: in Latin America it also means the local peso.
       if (a.cur === "BARE" && currency === "USD" && lang !== "en") return { ok: false, escalate: "Valor com $ sem indicar a moeda" };
-      const cur = a.cur === "BARE" ? "USD" : a.cur;
+      const cur = a.cur === "BARE" ? "USD" : a.cur === "NONE" ? currency : a.cur;
       if (cur !== currency) return { ok: false, escalate: "Valor em outra moeda na resposta" };
-      if (!allowed.includes(toCents(a.raw, lang))) return { ok: false, escalate: "Valor não autorizado na resposta" };
+      const cents = toCents(a.raw, lang);
+      const role = roles[i] === "any" && hasMonthly ? "setup" : roles[i];
+      const ok = role === "monthly" ? monthlyAllowed.includes(cents) : role === "setup" ? setupAllowed.includes(cents) : setupAllowed.includes(cents) || monthlyAllowed.includes(cents);
+      if (!ok) return { ok: false, escalate: "Valor não autorizado na resposta" };
     }
+    if (SPELLED_PRICE.test(stripAccents(text))) return { ok: false, escalate: "Valor por extenso na resposta" };
   }
+  // "Free" or "half price" changes the price outside the checked offer fields, even inside an offer.
+  if (texts.some((t) => FREE_WORDS.test(stripAccents(t)))) return { ok: false, escalate: "Gratuidade ou desconto por extenso" };
   // A discount may only be offered through action "offer", whose prices were checked above.
   if (d.action !== "offer" && texts.some((t) => /\d+\s*%/.test(t) || /desconto|descuento|discount/i.test(t))) {
     return { ok: false, escalate: "Desconto fora de uma oferta" };
