@@ -74,7 +74,7 @@ export async function runCloser(
   };
   let brief = fallback;
 
-  // When the agent is off, skipped (lock/billing) or failed, the handoff below still runs with the fallback brief.
+  // When the agent is off, skipped (lock) or failed, the handoff below still runs with the fallback brief.
   await runAgent(orgId, "closer", "event", async (ctx) => {
     const transcript = recent.map((m) => `${m.direction === "in" ? "CLIENTE" : "AGÊNCIA"}: ${m.body.replace(/\s+/g, " ").slice(0, 500)}`).join("\n");
     const ai = await llmJson(

@@ -45,7 +45,7 @@ export const organizations = pgTable("organizations", {
   name: text("name").notNull(),
   slug: text("slug").notNull().unique(),
   settings: jsonb("settings").$type<OrgSettings>().notNull(),
-  /** Subscription: trial → paid plan via Asaas. `unlimited` = the platform owner's own accounts. */
+  /** Legacy subscription columns (plans/Asaas were removed; nothing reads them). `unlimited` = full-access flag shown in /admin. */
   plan: text("plan", { enum: ["trial", "inicial", "pro", "agencia"] }).notNull().default("trial"),
   billingStatus: text("billing_status", { enum: ["trialing", "pending", "active", "past_due", "canceled", "expired"] }).notNull().default("trialing"),
   billingCycle: text("billing_cycle", { enum: ["monthly", "quarterly", "yearly"] }),
