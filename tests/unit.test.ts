@@ -85,6 +85,25 @@ describe("intent rules (pt-BR)", () => {
   });
 });
 
+describe("opt-out pt-BR: remover dado do site não é pedido de parar", () => {
+  it("pedido de editar o site com remover/tirar meu telefone não suprime o lead", () => {
+    for (const x of [
+      "Gostei, mas quero remover meu telefone do rodapé",
+      "remove meu número do site",
+      "pode remover meu whatsapp da página?",
+      "remova meu contato do banner",
+      "tira meu telefone do seu site",
+    ]) {
+      expect(classifyByRules(x).intent, x).not.toBe("stop_request");
+    }
+  });
+  it("remover o número da lista continua sendo pedido de parar", () => {
+    for (const x of ["remove meu número", "tire meu número da lista", "remove meu número, não quero site", "Pare.", "quero sair", "para de me mandar", "me tira da lista"]) {
+      expect(classifyByRules(x).intent, x).toBe("stop_request");
+    }
+  });
+});
+
 describe("connectors", () => {
   const p = { city: "Recife", state: "PE", segment: "barbearia" as const };
   it("builds an Overpass query scoped to the city", () => {
