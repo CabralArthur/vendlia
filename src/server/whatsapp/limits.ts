@@ -1,9 +1,26 @@
-/** Pure helpers for outbound pacing (unit-tested). Timezone: America/Recife (UTC-3, no DST). */
+/** Pure helpers for outbound pacing (unit-tested). Day/hour keys use America/Recife (UTC-3, no DST); business hours can use any IANA zone. */
 
 export const TZ_OFFSET_HOURS = -3;
 
-export function localHour(now: Date) {
-  return (now.getUTCHours() + 24 + TZ_OFFSET_HOURS) % 24;
+const DEFAULT_TZ = "America/Recife";
+const fmtCache = new Map<string, Intl.DateTimeFormat>();
+
+function localParts(now: Date, tz: string) {
+  let f = fmtCache.get(tz);
+  if (!f) {
+    f = new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", weekday: "short", hourCycle: "h23" });
+    fmtCache.set(tz, f);
+  }
+  const parts = f.formatToParts(now);
+  return {
+    hour: Number(parts.find((p) => p.type === "hour")!.value) % 24,
+    weekday: parts.find((p) => p.type === "weekday")!.value,
+  };
+}
+
+/** Local hour (0-23) in `tz` (default: the operator's zone, America/Recife). */
+export function localHour(now: Date, tz = DEFAULT_TZ) {
+  return localParts(now, tz).hour;
 }
 
 export function localDayKey(now: Date) {
@@ -16,22 +33,21 @@ export function localHourKey(now: Date) {
   return d.toISOString().slice(0, 13).replace(/[-T]/g, "");
 }
 
-/** Mon–Sat within [start, end) local hours. Sundays are never used for cold outreach. */
-export function inBusinessHours(now: Date, start: number, end: number) {
-  const local = new Date(now.getTime() + TZ_OFFSET_HOURS * 3600_000);
-  const dow = local.getUTCDay();
-  if (dow === 0) return false;
-  const h = localHour(now);
-  return h >= start && h < end;
+/** Mon–Sat within [start, end) local hours in `tz`. Sundays are never used for cold outreach. */
+export function inBusinessHours(now: Date, start: number, end: number, tz = DEFAULT_TZ) {
+  const { hour, weekday } = localParts(now, tz);
+  if (weekday === "Sun") return false;
+  return hour >= start && hour < end;
 }
 
-/** Next instant at which business hours open (local `start`, skipping Sunday). */
-export function nextBusinessOpening(now: Date, start: number, end: number): Date {
+/** Next instant at which business hours open in `tz` (local `start`, skipping Sunday). DST-safe: steps by the hour. */
+export function nextBusinessOpening(now: Date, start: number, end: number, tz = DEFAULT_TZ): Date {
   const t = new Date(now.getTime());
   t.setUTCMinutes(0, 0, 0);
+  // Some zones sit on a :30 offset; step hourly but land on the first whole UTC hour that qualifies.
   for (let i = 0; i < 24 * 8; i++) {
     t.setUTCHours(t.getUTCHours() + 1);
-    if (inBusinessHours(t, start, end)) return t;
+    if (inBusinessHours(t, start, end, tz)) return t;
   }
   return new Date(now.getTime() + 3600_000);
 }
