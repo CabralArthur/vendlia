@@ -211,6 +211,7 @@ export async function queueReply(
   body: string,
   author: "human" | "ai" | "system",
   actorId: string | null,
+  kind: "reply" | "recovery" = "reply",
 ): Promise<QueueResult> {
   const text = body.trim();
   if (!text) return { ok: false, reason: "Mensagem vazia" };
@@ -226,7 +227,7 @@ export async function queueReply(
   }
   const [msg] = await db
     .insert(messages)
-    .values({ orgId, conversationId, direction: "out", author, kind: "reply", body: text, status: "queued" })
+    .values({ orgId, conversationId, direction: "out", author, kind, body: text, status: "queued" })
     .returning({ id: messages.id });
   await db.update(conversations).set({ lastMessageAt: new Date(), unread: 0 }).where(eq(conversations.id, conversationId));
   await enqueue(QUEUES.outbound, "send", { messageId: msg!.id }, { jobId: `msg-${msg!.id}`, priority: 1, attempts: 6 });
