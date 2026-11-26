@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const url = process.env.DATABASE_URL;
+
 if (!url) {
   console.error("[migrate] DATABASE_URL ausente");
   process.exit(1);
