@@ -1,0 +1,87 @@
+import { and, asc, desc, eq, gte } from "drizzle-orm";
+import { agentActions, agentRuns, businesses, db, leads, products } from "@/server/db";
+import { getOrgSettings } from "@/server/org";
+import { AGENTS, agentSettings, type AgentId } from "@/lib/agents";
+
+export type AgentStatus = {
+  agent: AgentId;
+  on: boolean;
+  state: "off" | "idle" | "working" | "error";
+  lastRun: { startedAt: Date; finishedAt: Date | null; summary: string | null; error: string | null } | null;
+  today: Record<string, number>;
+  lastAction: string | null;
+};
+
+const WORKING_WINDOW_MS = 15 * 60_000;
+
+/** Midnight in UTC-3 (same convention as localDayKey). */
+function localMidnight(now: Date) {
+  return new Date(now.getTime() - ((now.getTime() - 3 * 3600_000) % 86400_000 + 86400_000) % 86400_000);
+}
+
+export async function getAgentStatuses(orgId: string, now = new Date()): Promise<AgentStatus[]> {
+  const settings = agentSettings(await getOrgSettings(orgId));
+  const dayStart = localMidnight(now);
+  const [runs, actions] = await Promise.all([
+    db.select().from(agentRuns).where(and(eq(agentRuns.orgId, orgId), gte(agentRuns.startedAt, new Date(dayStart.getTime() - 7 * 86400_000)))).orderBy(desc(agentRuns.startedAt)),
+    db.select({ agent: agentActions.agent, message: agentActions.message }).from(agentActions).where(eq(agentActions.orgId, orgId)).orderBy(desc(agentActions.createdAt)).limit(200),
+  ]);
+
+  return (Object.keys(AGENTS) as AgentId[]).map((agent) => {
+    const mine = runs.filter((r) => r.agent === agent);
+    const last = mine[0] ?? null;
+    const on = settings.enabled && settings[agent].on;
+    const today: Record<string, number> = {};
+    for (const r of mine) {
+      if (r.startedAt < dayStart) continue;
+      for (const [k, v] of Object.entries(r.stats ?? {})) if (typeof v === "number") today[k] = (today[k] ?? 0) + v;
+    }
+    let state: AgentStatus["state"] = "idle";
+    if (!on) state = "off";
+    else if (last?.status === "running" && now.getTime() - last.startedAt.getTime() < WORKING_WINDOW_MS) state = "working";
+    else if (last?.status === "failed") state = "error";
+    return {
+      agent,
+      on,
+      state,
+      lastRun: last ? { startedAt: last.startedAt, finishedAt: last.finishedAt, summary: last.summary, error: last.error } : null,
+      today,
+      lastAction: actions.find((a) => a.agent === agent)?.message ?? null,
+    };
+  });
+}
+
+export async function getAgentFeed(orgId: string, limit = 50) {
+  return db
+    .select({
+      id: agentActions.id,
+      agent: agentActions.agent,
+      type: agentActions.type,
+      message: agentActions.message,
+      leadId: agentActions.leadId,
+      conversationId: agentActions.conversationId,
+      createdAt: agentActions.createdAt,
+      businessName: businesses.name,
+    })
+    .from(agentActions)
+    .leftJoin(leads, eq(leads.id, agentActions.leadId))
+    .leftJoin(businesses, eq(businesses.id, leads.businessId))
+    .where(eq(agentActions.orgId, orgId))
+    .orderBy(desc(agentActions.createdAt))
+    .limit(limit);
+}
+
+export async function getActiveProduct(orgId: string) {
+  const [p] = await db.select().from(products).where(and(eq(products.orgId, orgId), eq(products.active, true))).orderBy(asc(products.createdAt)).limit(1);
+  return p ?? null;
+}
+
+/** Updates the org's first active product, or creates one. */
+export async function upsertProduct(
+  orgId: string,
+  p: { name: string; description: string; features: string[]; setupPriceCents: number; monthlyPriceCents: number },
+) {
+  const cur = await getActiveProduct(orgId);
+  if (cur) await db.update(products).set(p).where(and(eq(products.id, cur.id), eq(products.orgId, orgId)));
+  else await db.insert(products).values({ orgId, ...p });
+}
