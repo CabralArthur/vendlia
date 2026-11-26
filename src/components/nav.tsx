@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Bot, Users, Radar, MessagesSquare, Settings, Compass, CreditCard, Shield, type LucideIcon } from "lucide-react";
+import { LayoutDashboard, Bot, Users, Radar, MessagesSquare, Settings, Compass, Shield, type LucideIcon } from "lucide-react";
 
 type Item = { href: string; label: string; icon: LucideIcon; badgeKey?: string };
 
@@ -14,7 +14,6 @@ const MAIN: Item[] = [
 ];
 const SECONDARY: Item[] = [
   { href: "/onboarding", label: "Como funciona", icon: Compass },
-  { href: "/planos", label: "Plano", icon: CreditCard },
   { href: "/settings", label: "Configurações", icon: Settings },
 ];
 const OWNER: Item = { href: "/admin", label: "Administração", icon: Shield };

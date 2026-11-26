@@ -3,7 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { requireSession } from "@/server/auth";
 import { act, str } from "@/server/action";
 import { db, organizations } from "@/server/db";
-import { isOwnerEmail } from "@/server/billing";
+import { isOwnerEmail } from "@/server/owner";
 import { audit } from "@/server/events";
 
 async function requireOwner() {
@@ -17,12 +17,9 @@ export async function adminAccountAction(fd: FormData) {
   return act("/admin", async () => {
     const orgId = str(fd, "orgId");
     const op = str(fd, "op");
-    if (op === "extend") {
-      await db.update(organizations).set({ trialEndsAt: sql`greatest(coalesce(${organizations.trialEndsAt}, now()), now()) + interval '7 days'`, billingStatus: "trialing" }).where(eq(organizations.id, orgId));
-    } else if (op === "unlimited") {
-      await db.update(organizations).set({ unlimited: sql`not ${organizations.unlimited}` }).where(eq(organizations.id, orgId));
-    } else throw new Error("Ação inválida");
+    if (op !== "unlimited") throw new Error("Ação inválida");
+    await db.update(organizations).set({ unlimited: sql`not ${organizations.unlimited}` }).where(eq(organizations.id, orgId));
     await audit(s.orgId, s.userId, `admin.${op}`, undefined, { orgId });
-    return op === "extend" ? "Teste estendido por mais 7 dias." : "Acesso total alterado.";
+    return "Acesso total alterado.";
   });
 }
