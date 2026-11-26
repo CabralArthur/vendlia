@@ -181,17 +181,31 @@ export async function negotiate(orgId: string, conversationId: string, messageId
     const [c] = await db.select({ state: conversations.state }).from(conversations).where(and(eq(conversations.id, conversationId), eq(conversations.orgId, orgId)));
     if (c?.state === "AI_ACTIVE") await runCloser(orgId, conversationId, reason, { fetchImpl: opts.fetchImpl });
   };
-  const why = await stale(orgId, conversationId, messageId);
-  if (why === NOT_FOUND) return handOff("Negociador não achou a mensagem");
-  if (why) return;
-  const res = await runAgent(orgId, "negotiator", "event", (ctx) => negotiateStep(ctx, conversationId, messageId, opts));
-  if (res.status === "skipped" && res.reason === "Já está rodando") {
-    // Another conversation of this org is being negotiated: let BullMQ retry, then give up to a human.
-    if (opts.lastAttempt) return handOff("Negociador ocupado");
-    throw new Error("Negociador ocupado com outra conversa");
+  // Returns why the conversation must go to a person, or null when it was handled (or a newer job will).
+  const attempt = async (): Promise<string | null> => {
+    const why = await stale(orgId, conversationId, messageId);
+    if (why === NOT_FOUND) return "Negociador não achou a mensagem";
+    if (why) return null;
+    const res = await runAgent(orgId, "negotiator", "event", (ctx) => negotiateStep(ctx, conversationId, messageId, opts));
+    if (res.status === "skipped" && res.reason === "Já está rodando") {
+      // Another conversation of this org is being negotiated: let BullMQ retry, then give up to a human.
+      if (opts.lastAttempt) return "Negociador ocupado";
+      throw new Error("Negociador ocupado com outra conversa");
+    }
+    if (res.status === "skipped") return `Negociador indisponível: ${res.reason}`;
+    if (res.status === "failed") return "Erro no Negociador";
+    return null;
+  };
+  let reason: string | null;
+  try {
+    reason = await attempt();
+  } catch (err) {
+    // Any error (DB, Redis…) is retried by BullMQ; on the last attempt the lead goes to a person instead.
+    if (!opts.lastAttempt) throw err;
+    console.warn("[negociador] erro na última tentativa", err instanceof Error ? err.message : err);
+    reason = "Erro no Negociador";
   }
-  if (res.status === "skipped") return handOff(`Negociador indisponível: ${res.reason}`);
-  if (res.status === "failed") return handOff("Erro no Negociador");
+  if (reason) await handOff(reason);
 }
 
 async function negotiateStep(

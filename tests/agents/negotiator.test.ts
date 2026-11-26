@@ -349,6 +349,18 @@ describe("Negociador ligado", () => {
     expect((await conv()).state).toBe("HUMAN_REQUESTED");
   });
 
+  it("erro fora do agente: tenta de novo e, na última tentativa, entrega ao humano", async () => {
+    const m = await deliver("quanto custa?");
+    await deliver("tem como mudar a cor?");
+    vi.spyOn(queue(QUEUES.agents), "getJob").mockRejectedValue(new Error("Redis fora do ar"));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await expect(negotiate(orgId, (await conv()).id, m.id, { fetchImpl: llmFetch })).rejects.toThrow("Redis fora do ar");
+    expect((await conv()).state).toBe("AI_ACTIVE");
+    await negotiate(orgId, (await conv()).id, m.id, { fetchImpl: llmFetch, lastAttempt: true });
+    expect(await aiMsgs()).toHaveLength(0);
+    expect((await conv()).state).toBe("HUMAN_REQUESTED");
+  });
+
   it("outra conversa negociando: o job falha para o BullMQ tentar de novo", async () => {
     const m = await deliver("quanto custa?");
     await redis().set(`vendlia:agent:${orgId}:negotiator`, "1");
