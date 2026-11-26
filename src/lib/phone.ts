@@ -57,6 +57,8 @@ function nationalOf(id: MarketId, digits: string): string | null {
   let d = digits.replace(/^0+/, "");
   // México: celulares antigos usavam 52 1 + 10 dígitos
   if (id === "MX" && d.length === 11 && d.startsWith("1")) d = d.slice(1);
+  // Argentina: o WhatsApp usa 54 9 + 10 dígitos; guardamos sempre nessa forma.
+  if (id === "AR") return d.length === 10 ? "9" + d : d.length === 11 && d.startsWith("9") ? d : null;
   return m.nationalLengths.includes(d.length) ? d : null;
 }
 
@@ -135,6 +137,10 @@ export function phoneVariants(e164: string): string[] {
   if (m.id === "MX") {
     if (e164.startsWith("521") && e164.length === 13) v.add("52" + e164.slice(3));
     else if (e164.length === 12) v.add("521" + e164.slice(2));
+  }
+  if (m.id === "AR") {
+    if (e164.startsWith("549") && e164.length === 13) v.add("54" + e164.slice(3));
+    else if (e164.length === 12) v.add("549" + e164.slice(2));
   }
   return [...v];
 }

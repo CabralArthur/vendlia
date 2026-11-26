@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { businesses, contactPoints, conversations, db, leads, memberships, messages, organizations, providerEvents, suppressionList, users, whatsappInstances, type SiteContent } from "@/server/db";
 import { DEFAULT_OUTREACH_TEMPLATE, defaultOrgSettings } from "@/server/org";
 import { greetingFor, segmentText, t } from "@/lib/i18n";
-import { holdingText, intakeEvolutionWebhook, processProviderEvent, queueOutreach } from "@/server/whatsapp/service";
+import { holdingText, intakeEvolutionWebhook, processProviderEvent, queueDueFollowUps, queueOutreach } from "@/server/whatsapp/service";
 import { classifyByRules } from "@/server/ai/classify";
 import { buildRuleContent, copyIsGrounded } from "@/server/ai/sitecopy";
 import { checkDesign } from "@/server/ai/sitedesign";
@@ -224,5 +224,44 @@ describe("idioma na abordagem e no opt-out", () => {
     expect(await ack(lead.US!)).toBe(t("en", "optOutAck"));
     expect(await ack(lead.AR!)).toBe(t("es", "optOutAck"));
     expect((await queueOutreach(orgId, lead.US!, userId)).ok).toBe(false);
+  });
+});
+
+describe("Argentina: WhatsApp responde de 549 para um lead guardado como 54", () => {
+  it("BAJA vindo de 549 marca o lead como não contatar e não sai follow-up para 54", async () => {
+    await resetDb();
+    const [o] = await db.insert(organizations).values({ name: "Vendlia", slug: "vendlia", settings: defaultOrgSettings(), unlimited: true }).returning();
+    const orgId = o!.id;
+    const token = "tok-" + "c".repeat(30);
+    await db.insert(whatsappInstances).values({ orgId, name: "vendlia-main", label: "Principal", status: "open", webhookToken: token, warmupStartedAt: new Date("2026-01-01") });
+    await ingestCandidates(orgId, [{ source: "osm", externalId: "node/AR2", country: "AR", license: "x", payload: {}, name: "Barbería Recoleta", segment: "barbearia", phone: "+54 11 2345 6789", city: "Buenos Aires" }]);
+    const [b] = await db.select().from(businesses).where(eq(businesses.orgId, orgId));
+    // Dado antigo: guardado sem o 9 do celular.
+    await db.update(businesses).set({ phoneE164: "541123456789" }).where(eq(businesses.id, b!.id));
+    await db.update(contactPoints).set({ value: "541123456789" }).where(eq(contactPoints.businessId, b!.id));
+    const [l] = await db.select().from(leads).where(eq(leads.businessId, b!.id));
+    await generateSiteForLead(orgId, l!.id);
+    const r = await queueOutreach(orgId, l!.id, null);
+    expect(r.ok).toBe(true);
+    const sentAt = new Date(Date.now() - 10 * 24 * 3600_000);
+    await db.update(messages).set({ status: "sent", sentAt }).where(eq(messages.id, (r as { messageId: string }).messageId));
+    await db.update(leads).set({ stage: "contacted" }).where(eq(leads.id, l!.id));
+
+    const payload = {
+      event: "messages.upsert",
+      instance: "vendlia-main",
+      date_time: new Date().toISOString(),
+      data: { key: { remoteJid: "5491123456789@s.whatsapp.net", fromMe: false, id: "IN-AR-549" }, pushName: "X", message: { conversation: "BAJA" }, messageType: "conversation", messageTimestamp: Date.now() / 1000 },
+    };
+    await intakeEvolutionWebhook(token, payload);
+    for (const e of await db.select().from(providerEvents)) if (!e.processedAt) await processProviderEvent(e.id);
+
+    const [after] = await db.select().from(leads).where(eq(leads.id, l!.id));
+    expect(after!.stage).toBe("do_not_contact");
+    expect(await queueDueFollowUps()).toBe(0);
+    expect((await queueOutreach(orgId, l!.id, null, "followup")).ok).toBe(false);
+    const followups = await db.select().from(messages).where(and(eq(messages.orgId, orgId), eq(messages.kind, "followup")));
+    expect(followups).toEqual([]);
+    expect(await db.select().from(conversations).where(eq(conversations.orgId, orgId))).toHaveLength(1);
   });
 });

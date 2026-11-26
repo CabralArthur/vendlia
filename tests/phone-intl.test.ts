@@ -51,4 +51,13 @@ describe("telefone internacional", () => {
     expect(phoneVariants("14155550123")).toEqual(["14155550123"]);
     expect(phoneVariants("5581999998888")).toEqual(["5581999998888", "558199998888"]);
   });
+  it("Argentina: celular fica com 549 e as variantes cobrem 54 e 549", () => {
+    expect(normalizePhone("+54 11 2345 6789", "BR")).toBe("5491123456789");
+    expect(normalizePhone("+54 9 11 2345 6789", "BR")).toBe("5491123456789");
+    expect(normalizePhone("11 2345 6789", "AR")).toBe("5491123456789");
+    expect(normalizePhone("5491123456789", "AR")).toBe("5491123456789");
+    expect(phoneVariants("5491123456789")).toEqual(expect.arrayContaining(["5491123456789", "541123456789"]));
+    expect(phoneVariants("541123456789")).toEqual(expect.arrayContaining(["541123456789", "5491123456789"]));
+    expect(isLikelyMobile("5491123456789")).toBe(true);
+  });
 });
