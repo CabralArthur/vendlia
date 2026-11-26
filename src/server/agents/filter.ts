@@ -7,6 +7,7 @@ import { setStage } from "@/server/events";
 import { QUEUES, enqueue } from "@/server/queue";
 import { getSiteGen, setSiteGen } from "@/server/sites/progress";
 import { isSuppressed } from "@/server/whatsapp/service";
+import { FILTER_SUPPRESSED } from "@/lib/agents";
 import type { AgentCtx, AgentOutcome } from "./runtime";
 
 const CANDIDATE_LIMIT = 40;
@@ -125,7 +126,7 @@ export async function runFilter(ctx: AgentCtx, fetchImpl?: typeof fetch): Promis
   const reachable: Candidate[] = [];
   for (const c of rows) {
     if (!c.phoneE164) await discard(c, "sem telefone");
-    else if (await isSuppressed(orgId, c.phoneE164)) await discard(c, "número na lista de supressão");
+    else if (await isSuppressed(orgId, c.phoneE164)) await discard(c, FILTER_SUPPRESSED);
     else if (c.waExists === false) await discard(c, "número sem WhatsApp");
     else reachable.push(c);
   }

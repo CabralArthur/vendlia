@@ -10,6 +10,9 @@ export const AGENTS: Record<AgentId, { label: string; role: string; schedule: st
   closer: { label: "Fechamento", role: "Entrega a você as conversas prontas para fechar, com um resumo.", schedule: null },
 };
 
+/** Filtro discard reason for a number on the suppression list: a reply must never reopen that lead. */
+export const FILTER_SUPPRESSED = "número na lista de supressão";
+
 export type AgentSettings = {
   enabled: boolean;
   researcher: { on: boolean; searchesPerDay: number; region: { city: string; state: string } | null };

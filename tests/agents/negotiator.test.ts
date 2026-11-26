@@ -9,7 +9,7 @@ import { queue, QUEUES } from "@/server/queue";
 import { transition } from "@/server/handoff";
 import { classifyByRules } from "@/server/ai/classify";
 import { generateSiteForLead } from "@/server/sites/service";
-import { intakeEvolutionWebhook, processProviderEvent } from "@/server/whatsapp/service";
+import { intakeEvolutionWebhook, processProviderEvent, sendQueuedMessage } from "@/server/whatsapp/service";
 import { negotiate, validateNegotiation, type NegotiationDecision } from "@/server/agents/negotiator";
 import { EvolutionClient } from "@/server/whatsapp/evolution";
 import { resetDb, stubFetch } from "./../helpers";
@@ -414,6 +414,7 @@ describe("Lead perdido pelos agentes responde", () => {
   it.each([
     ["lost", "Marcado manualmente"],
     ["lost", "Descartado pelo operador"],
+    ["lost", "Filtro: número na lista de supressão"],
     ["won", null],
     ["do_not_contact", null],
   ] as const)("não reabre lead em %s (%s)", async (stage, lostReason) => {
@@ -422,5 +423,36 @@ describe("Lead perdido pelos agentes responde", () => {
     const l = await lead();
     expect(l.stage).toBe(stage);
     expect(l.lostReason).toBe(lostReason);
+  });
+});
+
+describe("Recuperação na fila", () => {
+  beforeEach(() => setup(false));
+  const recovery = async (convId: string, createdAt: Date) =>
+    (await db.insert(messages).values({ orgId, conversationId: convId, direction: "out", author: "ai", kind: "recovery", body: "Passando para saber se ficou alguma dúvida", status: "queued", createdAt }).returning())[0]!;
+  const statusOf = async (id: string) => (await db.select().from(messages).where(eq(messages.id, id)))[0]!;
+
+  it("é cancelada quando o lead responde e nunca é enviada", async () => {
+    await deliver("oi");
+    const c = await conv();
+    const rec = await recovery(c.id, new Date());
+    await deliver("vi o site, gostei");
+    expect((await statusOf(rec.id)).status).toBe("canceled");
+    const sendText = vi.fn();
+    const out = await sendQueuedMessage(rec.id, { client: { sendText } as unknown as EvolutionClient });
+    expect(out.status).toBe("skipped");
+    expect(sendText).not.toHaveBeenCalled();
+  });
+
+  it("no envio, é cancelada se o lead respondeu depois de ela entrar na fila", async () => {
+    await deliver("oi");
+    const c = await conv();
+    const rec = await recovery(c.id, new Date(Date.now() - 3600_000));
+    await db.update(conversations).set({ state: "AI_ACTIVE", lastInboundAt: new Date() }).where(eq(conversations.id, c.id));
+    const sendText = vi.fn();
+    const out = await sendQueuedMessage(rec.id, { client: { sendText } as unknown as EvolutionClient });
+    expect(out).toEqual({ status: "skipped", reason: "Lead respondeu" });
+    expect((await statusOf(rec.id)).status).toBe("canceled");
+    expect(sendText).not.toHaveBeenCalled();
   });
 });

@@ -27,7 +27,7 @@ import { outreachEligibility } from "../scoring";
 import { classifyMessage } from "../ai/classify";
 import { transition, automationMaySpeak } from "../handoff";
 import { shouldNegotiate } from "../agents/negotiator";
-import { agentSettings } from "@/lib/agents";
+import { agentSettings, FILTER_SUPPRESSED } from "@/lib/agents";
 import { phoneFromJid, formatBrPhone } from "@/lib/phone";
 import { isDemoInstance } from "@/lib/demo";
 import { INTENT_LABEL } from "@/lib/labels";
@@ -360,6 +360,8 @@ export async function sendQueuedMessage(messageId: string, opts: { client?: Evol
     if (inst.paused) return { status: "delay", until: new Date(Date.now() + 30 * 60_000), reason: "Número pausado" };
     // A lead that replied (or was blocked) meanwhile must not receive a cold message.
     if (conv.lastInboundAt && msg.kind === "followup") return cancel("Lead já respondeu");
+    // A paced recovery can wait for hours: it is pointless once the lead wrote back after it was queued.
+    if (msg.kind === "recovery" && conv.lastInboundAt && conv.lastInboundAt > msg.createdAt) return cancel("Lead respondeu");
     const settings = await getOrgSettings(msg.orgId);
     const slot = await reserveColdSlot(inst, settings, opts.now);
     if (!slot.ok) return { status: "delay", until: slot.until, reason: slot.reason };
@@ -504,6 +506,8 @@ async function findLeadByPhone(orgId: string, phone: string) {
 
 /** Lost reasons set by the agents, not by a person: a lead lost this way is reopened when it replies. */
 function lostByAgent(reason: string | null) {
+  // A number the Filtro dropped for being on the suppression list must stay lost.
+  if (reason?.startsWith(`Filtro: ${FILTER_SUPPRESSED}`)) return false;
   return reason === "Sem resposta" || !!reason?.startsWith("Filtro:");
 }
 
@@ -567,11 +571,11 @@ async function handleUpsert(inst: typeof whatsappInstances.$inferSelect, d: Upse
     await logLeadEvent(orgId, effectiveLeadId, "inbound", `Mensagem recebida: "${text.slice(0, 120)}"`, { messageId: msg.id });
   }
 
-  // Cancel any pending cold follow-up for this conversation.
+  // Cancel any pending cold follow-up or recovery nudge for this conversation.
   await db
     .update(messages)
     .set({ status: "canceled", error: "Lead respondeu" })
-    .where(and(eq(messages.conversationId, conv.id), eq(messages.status, "queued"), eq(messages.kind, "followup")));
+    .where(and(eq(messages.conversationId, conv.id), eq(messages.status, "queued"), inArray(messages.kind, ["followup", "recovery"])));
 
   const settings = await getOrgSettings(orgId);
   const history = await db
