@@ -6,6 +6,7 @@ import { runAgentNow, saveAgentSettings, saveProduct, toggleAgent } from "../_ac
 import { Badge, Card, Check, Field, Notice, PageHeader, Stat, timeAgo } from "@/components/ui";
 import { Flash } from "@/components/flash";
 import { Live } from "@/components/live";
+import { AgentOffice } from "@/components/agent-office";
 import { Play } from "lucide-react";
 
 export const metadata = { title: "Agentes" };
@@ -115,6 +116,8 @@ export default async function AgentesPage({ searchParams }: { searchParams: Prom
       />
       <Flash sp={sp} />
       {!cfg.enabled && <div className="mb-5"><Notice tone="warn">Os agentes estão desligados. Ligue o interruptor geral e cada agente que quiser usar.</Notice></div>}
+
+      <AgentOffice statuses={statuses} />
 
       <Card
         className="mb-6"

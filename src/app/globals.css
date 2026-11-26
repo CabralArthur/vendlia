@@ -189,3 +189,19 @@ a { text-underline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* ───────────── Escritório dos agentes ───────────── */
+.agent-office-svg { width: 96px; height: 120px; image-rendering: pixelated; }
+.agent-office-balloon {
+  position: relative; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+  margin-bottom: 6px; padding: 2px 6px; border: 2px solid var(--ink); border-radius: 4px;
+  background: var(--surface); color: var(--ink); font-size: 0.6875rem; line-height: 1.25; text-align: center;
+}
+.agent-office-balloon-error { border-color: var(--danger); background: var(--danger-bg); color: var(--danger); font-weight: 800; }
+.agent-office-typing { animation: agent-office-type 0.4s steps(1) infinite; }
+.agent-office-screen { animation: agent-office-blink 1.2s steps(1) infinite; }
+@keyframes agent-office-type { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(0.35px); } }
+@keyframes agent-office-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+@media (prefers-reduced-motion: reduce) {
+  .agent-office-typing, .agent-office-screen { animation: none !important; }
+}
