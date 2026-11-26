@@ -42,6 +42,19 @@ describe("validateNegotiation", () => {
     expect(validateNegotiation(dec({ reply: "Faço por R$\u00a0450,00 + R$ 45,00", action: "offer", offerSetupCents: 45000, offerMonthlyCents: 4500 }), ctx())).toMatchObject({ ok: true });
     expect(validateNegotiation(dec({ reply: "Fica R$ 1.234,56" }), { ...ctx(), list: { setupCents: 123456, monthlyCents: 5000 } })).toMatchObject({ ok: true });
   });
+  it("valor por extenso em reais ou com espaços extras também é checado", () => {
+    expect(validateNegotiation(dec({ reply: "Faço por 350 reais" }), ctx())).toEqual({ ok: false, escalate: "Valor não autorizado na resposta" });
+    expect(validateNegotiation(dec({ reply: "Fica R$  400,00" }), ctx())).toEqual({ ok: false, escalate: "Valor não autorizado na resposta" });
+    expect(validateNegotiation(dec({ reply: "Sai por 500 reais" }), ctx())).toMatchObject({ ok: true });
+  });
+  it("desconto fora de uma oferta escala", () => {
+    expect(validateNegotiation(dec({ reply: "Te dou 40% de desconto" }), ctx())).toEqual({ ok: false, escalate: "Desconto fora de uma oferta" });
+    expect(validateNegotiation(dec({ reply: "Posso ver um desconto" }), ctx())).toEqual({ ok: false, escalate: "Desconto fora de uma oferta" });
+    expect(validateNegotiation(dec({ action: "edit_site", edits: { tagline: "10% off" } }), ctx())).toEqual({ ok: false, escalate: "Desconto fora de uma oferta" });
+    expect(
+      validateNegotiation(dec({ reply: "Com 10% de desconto fica R$ 450,00 + R$ 45,00", action: "offer", offerSetupCents: 45000, offerMonthlyCents: 4500 }), ctx()),
+    ).toMatchObject({ ok: true });
+  });
   it("promessa de prazo ou garantia escala", () => {
     expect(validateNegotiation(dec({ reply: "Entrego em 2 dias" }), ctx())).toEqual({ ok: false, escalate: "Promessa de prazo/garantia" });
     expect(validateNegotiation(dec({ reply: "Tem garantia total" }), ctx())).toEqual({ ok: false, escalate: "Promessa de prazo/garantia" });
