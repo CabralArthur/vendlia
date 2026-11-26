@@ -34,7 +34,7 @@ export function SiteGenStatus({ leadId, initial }: { leadId: string; initial: Si
   if (!active) return null;
   const secs = Math.max(0, Math.round((now - st!.startedAt) / 1000));
   return (
-    <div className="mb-4 flex items-start gap-3 rounded-[var(--radius)] border border-[#b2ddff] bg-[var(--info-bg)] px-4 py-3 text-[0.8125rem] text-[var(--info)]" role="status" aria-live="polite">
+    <div className="mb-4 flex items-start gap-3 rounded-[var(--radius)] border border-[color-mix(in_oklab,var(--brand)_40%,var(--line))] bg-[var(--info-bg)] px-4 py-3 text-[0.8125rem] text-[var(--info)]" role="status" aria-live="polite">
       {st!.mode === "ai" ? <Sparkles size={16} className="mt-0.5 shrink-0" /> : <Loader2 size={16} className="mt-0.5 shrink-0 animate-spin" />}
       <div className="min-w-0 flex-1">
         <div className="font-semibold">{st!.status === "queued" ? "Na fila para gerar o site…" : st!.step || "Gerando o site…"}</div>

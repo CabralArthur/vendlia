@@ -1,203 +1,287 @@
 @import "tailwindcss";
-@import "@fontsource-variable/plus-jakarta-sans";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* ───────────── Design tokens ───────────── */
-@theme {
-  --font-sans: "Plus Jakarta Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+/*
+ * Tema do painel (escuro). Tudo o que é visual fica sob .vd-app, o invólucro que
+ * os layouts do painel, do login e das páginas públicas do Vendlia aplicam.
+ * Os sites dos clientes (/s, /hosted) não têm .vd-app e usam
+ * src/sites/legacy-base.css, então este tema não vaza para eles.
+ */
 
-  /* Brand */
-  --color-forest: #102f29;      /* sidebar, primary actions */
-  --color-forest-700: #1a4038;  /* primary hover */
-  --color-mint: #39d79b;        /* signal: focus, active, "needs you" */
-  --color-mint-600: #1fae79;
-  --color-paper: #f7f8f4;
-  --color-graphite: #17221e;
-
-  /* Legacy aliases still used by a few components */
-  --color-brand-900: #102f29;
-  --color-brand-800: #17221e;
-  --color-brand-500: #39d79b;
-  --color-brand-400: #5fe0af;
-}
-
+/* ───────────── Tokens ───────────── */
 :root {
-  --bg: #f7f8f4;
-  --surface: #ffffff;
-  --surface-2: #f1f3ee;
-  --line: #dfe4dc;
-  --line-strong: #c8d0c6;
-  --ink: #17221e;
-  --muted: #5d6a64;
-  --subtle: #8a958f;
-  --primary: #102f29;
-  --primary-hover: #1a4038;
-  --on-primary: #f7f8f4;
-  --signal: #39d79b;
-  --focus: 0 0 0 3px rgb(57 215 155 / 0.35);
-  --danger: #b42318;
-  --danger-bg: #fef3f2;
-  --warn: #93370d;
-  --warn-bg: #fffaeb;
-  --ok: #067647;
-  --ok-bg: #ecfdf3;
-  --info: #175cd3;
-  --info-bg: #eff8ff;
+  --bg: #09080d;
+  --surface: #0b0812;
+  --surface-2: #17141e;
+  --surface-3: #26232d;
+  --line: #26232d;
+  --line-strong: #413e47;
+  --ink: #f7f6f9;
+  --muted: #a4a1ab;
+  --brand: #9021f5;
+  --brand-hover: #a540f6;
+  --brand-soft: #2c1c45;
+  --live: #21c25e;
+  --danger: #f04438;
 
-  --radius-sm: 6px;
-  --radius: 8px;
-  --radius-lg: 12px;
+  /* Derivados (só misturas dos tokens acima, mais o âmbar de alerta) */
+  --subtle: color-mix(in oklab, var(--muted) 80%, var(--bg));
+  --brand-ink: color-mix(in oklab, var(--brand) 38%, var(--ink)); /* violeta legível como texto */
+  --warn: #f5b546;
+  --ok: var(--live);
+  --ok-bg: color-mix(in oklab, var(--live) 11%, var(--surface));
+  --warn-bg: color-mix(in oklab, var(--warn) 11%, var(--surface));
+  --danger-ink: color-mix(in oklab, var(--danger) 72%, var(--ink));
+  --danger-bg: color-mix(in oklab, var(--danger) 12%, var(--surface));
+  --info: var(--brand-ink);
+  --info-bg: var(--brand-soft);
+  --primary: var(--brand);
+  --primary-hover: var(--brand-hover);
+  --on-primary: var(--ink);
+  --signal: var(--brand);
+  --focus: 0 0 0 3px color-mix(in oklab, var(--brand) 45%, transparent);
+  --glow: 0 0 0 1px color-mix(in oklab, var(--brand) 45%, transparent), 0 8px 32px -12px color-mix(in oklab, var(--brand) 60%, transparent);
+
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-lg: 16px;
   --control-h: 40px;
   --control-h-sm: 32px;
 
-  /* legacy names used across pages */
+  /* nomes antigos ainda usados nas telas */
   --panel: var(--surface);
   --panel-2: var(--surface-2);
-  --accent: var(--signal);
+  --accent: var(--brand);
+}
+
+/* Fontes: as variáveis --font-archivo/--font-outfit/--font-jetbrains vêm do next/font
+   no invólucro .vd-app. Fora dele (sites) os fallbacks mantêm as fontes de antes. */
+@theme inline {
+  --font-sans: var(--font-archivo, "Plus Jakarta Sans Variable"), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-display: var(--font-outfit, ui-sans-serif), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains, ui-monospace), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+@theme {
+  --color-bg: #09080d;
+  --color-surface: #0b0812;
+  --color-surface-2: #17141e;
+  --color-surface-3: #26232d;
+  --color-line: #26232d;
+  --color-line-strong: #413e47;
+  --color-ink: #f7f6f9;
+  --color-muted: #a4a1ab;
+  --color-brand: #9021f5;
+  --color-brand-hover: #a540f6;
+  --color-brand-soft: #2c1c45;
+  --color-live: #21c25e;
+  --color-danger: #f04438;
+
+  /* Nomes do tema antigo, remapeados para o escuro até as telas serem refeitas */
+  --color-forest: #2c1c45;
+  --color-forest-700: #26232d;
+  --color-mint: #21c25e;
+  --color-mint-600: #21c25e;
+  --color-paper: #f7f6f9;
+  --color-graphite: #f7f6f9;
+  --color-brand-900: #2c1c45;
+  --color-brand-800: #17141e;
+  --color-brand-500: #a540f6;
+  --color-brand-400: #a540f6;
 }
 
 @layer base {
-html, body { background: var(--bg); color: var(--ink); }
-body {
+html:has(.vd-app), html:has(.vd-app) body { background: var(--bg); color: var(--ink); color-scheme: dark; }
+
+.vd-app {
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--ink);
   font-family: var(--font-sans);
   font-size: 14px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
-  font-feature-settings: "tnum" 0;
+  -moz-osx-font-smoothing: grayscale;
 }
-.tabular-nums, .tnum { font-variant-numeric: tabular-nums; }
-::selection { background: rgb(57 215 155 / 0.3); }
+:where(.vd-app) :where(h1, h2, h3) { font-family: var(--font-display); letter-spacing: -0.015em; text-wrap: balance; }
+:where(.vd-app) .tabular-nums, :where(.vd-app) .tnum { font-variant-numeric: tabular-nums; }
+:where(.vd-app) ::selection { background: color-mix(in oklab, var(--brand) 45%, transparent); color: var(--ink); }
+:where(.vd-app) a { text-underline-offset: 3px; }
+:where(.vd-app) :focus-visible { outline: 2px solid var(--brand-hover); outline-offset: 2px; }
 
 /* Checkbox */
-input[type="checkbox"] {
+:where(.vd-app) input[type="checkbox"] {
   appearance: none; -webkit-appearance: none; flex: none;
   width: 18px; height: 18px; margin: 0; border-radius: 5px;
-  border: 1.5px solid var(--line-strong); background: var(--surface);
+  border: 1px solid var(--line-strong); background: var(--surface-2);
   display: inline-grid; place-content: center; cursor: pointer;
   transition: background-color .12s, border-color .12s;
 }
-input[type="checkbox"]::after {
+:where(.vd-app) input[type="checkbox"]::after {
   content: ""; width: 10px; height: 10px; transform: scale(0); transition: transform .1s;
-  background: var(--on-primary);
+  background: var(--ink);
   clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
 }
-input[type="checkbox"]:checked { background: var(--primary); border-color: var(--primary); }
-input[type="checkbox"]:checked::after { transform: scale(1); }
-input[type="checkbox"]:focus-visible { outline: none; box-shadow: var(--focus); }
-
+:where(.vd-app) input[type="checkbox"]:checked { background: var(--brand); border-color: var(--brand); }
+:where(.vd-app) input[type="checkbox"]:checked::after { transform: scale(1); }
+:where(.vd-app) input[type="checkbox"]:focus-visible { outline: none; box-shadow: var(--focus); }
 }
 
 @layer components {
-/* ───────────── Surfaces ───────────── */
-.panel {
+/* ───────────── Superfícies ───────────── */
+:where(.vd-app) .panel {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
 }
-.muted { color: var(--muted); }
-.subtle { color: var(--subtle); }
+:where(.vd-app) .muted { color: var(--muted); }
+:where(.vd-app) .subtle { color: var(--subtle); }
+:where(.vd-app) .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
 
-/* ───────────── Buttons ───────────── */
-.btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem;
-  height: var(--control-h); padding: 0 0.95rem;
-  border-radius: var(--radius); border: 1px solid transparent;
+/* ───────────── Botões ───────────── */
+:where(.vd-app) .btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem;
+  height: var(--control-h); padding: 0 1rem;
+  border-radius: var(--radius-sm); border: 1px solid transparent;
   font-size: 0.875rem; font-weight: 600; line-height: 1; letter-spacing: -0.005em;
   white-space: nowrap; cursor: pointer; user-select: none;
-  transition: background-color .12s, border-color .12s, color .12s, box-shadow .12s;
+  transition: background-color .14s, border-color .14s, color .14s, box-shadow .14s;
 }
-.btn:focus-visible { outline: none; box-shadow: var(--focus); }
-.btn:disabled, .btn[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
-.btn svg { flex: none; }
+:where(.vd-app) .btn:focus-visible { outline: none; box-shadow: var(--focus); }
+:where(.vd-app) .btn:disabled, :where(.vd-app) .btn[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
+:where(.vd-app) .btn svg { flex: none; }
 
-.btn-primary, .btn-dark { background: var(--primary); color: var(--on-primary); }
-.btn-primary:hover:not(:disabled), .btn-dark:hover:not(:disabled) { background: var(--primary-hover); }
+:where(.vd-app) .btn-primary, :where(.vd-app) .btn-dark { background: var(--brand); color: var(--ink); border-color: color-mix(in oklab, var(--brand-hover) 60%, var(--brand)); }
+:where(.vd-app) .btn-primary:hover:not(:disabled), :where(.vd-app) .btn-dark:hover:not(:disabled) { background: var(--brand-hover); box-shadow: var(--glow); }
 
-.btn-secondary, .btn-ghost { background: var(--surface); color: var(--ink); border-color: var(--line-strong); }
-.btn-secondary:hover:not(:disabled), .btn-ghost:hover:not(:disabled) { background: var(--surface-2); }
+:where(.vd-app) .btn-secondary, :where(.vd-app) .btn-ghost { background: var(--surface-2); color: var(--ink); border-color: var(--line-strong); }
+:where(.vd-app) .btn-secondary:hover:not(:disabled), :where(.vd-app) .btn-ghost:hover:not(:disabled) { background: var(--surface-3); }
 
-.btn-quiet { background: transparent; color: var(--muted); }
-.btn-quiet:hover:not(:disabled) { background: var(--surface-2); color: var(--ink); }
+:where(.vd-app) .btn-quiet { background: transparent; color: var(--muted); }
+:where(.vd-app) .btn-quiet:hover:not(:disabled) { background: var(--surface-2); color: var(--ink); }
 
-.btn-danger { background: var(--surface); color: var(--danger); border-color: #fda29b; }
-.btn-danger:hover:not(:disabled) { background: var(--danger-bg); }
+:where(.vd-app) .btn-danger { background: transparent; color: var(--danger-ink); border-color: color-mix(in oklab, var(--danger) 45%, var(--line)); }
+:where(.vd-app) .btn-danger:hover:not(:disabled) { background: var(--danger-bg); }
 
-.btn-sm { height: var(--control-h-sm); padding: 0 0.7rem; font-size: 0.8125rem; border-radius: var(--radius-sm); }
-.btn-block { width: 100%; }
+:where(.vd-app) .btn-sm { height: var(--control-h-sm); padding: 0 0.75rem; font-size: 0.8125rem; border-radius: var(--radius-sm); }
+:where(.vd-app) .btn-block { width: 100%; }
 
-/* ───────────── Form controls ───────────── */
-.field, .input {
+/* ───────────── Campos ───────────── */
+:where(.vd-app) .field, :where(.vd-app) .input {
   display: block; width: 100%;
-  height: var(--control-h); padding: 0 0.75rem;
-  background: var(--surface); color: var(--ink);
-  border: 1px solid var(--line-strong); border-radius: var(--radius);
+  height: var(--control-h); padding: 0 0.8rem;
+  background: var(--surface-2); color: var(--ink);
+  border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
   font: inherit; font-size: 0.875rem;
   transition: border-color .12s, box-shadow .12s;
   appearance: none; -webkit-appearance: none;
 }
-.field::placeholder { color: var(--subtle); }
-.field:hover:not(:disabled):not(:focus) { border-color: #aeb8ad; }
-.field:focus { outline: none; border-color: var(--mint-600, #1fae79); box-shadow: var(--focus); }
-.field:disabled { background: var(--surface-2); color: var(--subtle); cursor: not-allowed; }
-.field[aria-invalid="true"] { border-color: var(--danger); }
-.field[aria-invalid="true"]:focus { box-shadow: 0 0 0 3px rgb(180 35 24 / .18); }
-.field-sm { height: var(--control-h-sm); font-size: 0.8125rem; padding: 0 0.6rem; border-radius: var(--radius-sm); }
+:where(.vd-app) .field::placeholder { color: var(--subtle); }
+:where(.vd-app) .field:hover:not(:disabled):not(:focus) { border-color: color-mix(in oklab, var(--line-strong) 60%, var(--muted)); }
+:where(.vd-app) .field:focus { outline: none; border-color: var(--brand); box-shadow: var(--focus); }
+:where(.vd-app) .field:disabled { background: var(--surface); color: var(--subtle); cursor: not-allowed; }
+:where(.vd-app) .field[aria-invalid="true"] { border-color: var(--danger); }
+:where(.vd-app) .field[aria-invalid="true"]:focus { box-shadow: 0 0 0 3px color-mix(in oklab, var(--danger) 30%, transparent); }
+:where(.vd-app) .field-sm { height: var(--control-h-sm); font-size: 0.8125rem; padding: 0 0.6rem; }
 
-textarea.field { height: auto; min-height: 88px; padding: 0.6rem 0.75rem; line-height: 1.55; resize: vertical; }
+:where(.vd-app) textarea.field { height: auto; min-height: 88px; padding: 0.6rem 0.8rem; line-height: 1.55; resize: vertical; }
 
-select.field {
+:where(.vd-app) select.field {
   padding-right: 2.25rem; cursor: pointer;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%235d6a64' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23a4a1ab' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat; background-position: right 0.7rem center; background-size: 16px;
 }
+:where(.vd-app) select.field option { background: var(--surface-2); color: var(--ink); }
 
-input[type="color"].field { padding: 4px; cursor: pointer; }
-input[type="color"].field::-webkit-color-swatch-wrapper { padding: 0; }
-input[type="color"].field::-webkit-color-swatch { border: 0; border-radius: 4px; }
+:where(.vd-app) input[type="color"].field { padding: 4px; cursor: pointer; }
+:where(.vd-app) input[type="color"].field::-webkit-color-swatch-wrapper { padding: 0; }
+:where(.vd-app) input[type="color"].field::-webkit-color-swatch { border: 0; border-radius: 4px; }
 
-input[type="file"].field { padding: 0; height: var(--control-h); line-height: calc(var(--control-h) - 2px); color: var(--muted); cursor: pointer; }
-input[type="file"].field::file-selector-button {
+:where(.vd-app) input[type="file"].field { padding: 0; height: var(--control-h); line-height: calc(var(--control-h) - 2px); color: var(--muted); cursor: pointer; }
+:where(.vd-app) input[type="file"].field::file-selector-button {
   height: 100%; margin-right: 0.75rem; padding: 0 0.9rem; border: 0; border-right: 1px solid var(--line-strong);
-  background: var(--surface-2); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer;
+  background: var(--surface-3); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer;
 }
 
-.label { display: block; margin-bottom: 6px; font-size: 0.8125rem; font-weight: 600; color: var(--ink); }
-.hint { margin-top: 6px; font-size: 0.75rem; color: var(--muted); }
-.error-text { margin-top: 6px; font-size: 0.75rem; color: var(--danger); font-weight: 500; }
+:where(.vd-app) .label { display: block; margin-bottom: 6px; font-size: 0.8125rem; font-weight: 600; color: var(--ink); }
+:where(.vd-app) .hint { margin-top: 6px; font-size: 0.75rem; color: var(--muted); }
+:where(.vd-app) .error-text { margin-top: 6px; font-size: 0.75rem; color: var(--danger-ink); font-weight: 500; }
 
-/* ───────────── Tables ───────────── */
-.table { width: 100%; font-size: 0.875rem; border-collapse: separate; border-spacing: 0; }
-.table th {
-  text-align: left; font-weight: 600; font-size: 0.75rem; color: var(--muted);
+/* ───────────── Tabelas ───────────── */
+:where(.vd-app) .table { width: 100%; font-size: 0.875rem; border-collapse: separate; border-spacing: 0; }
+:where(.vd-app) .table th {
+  text-align: left; font-weight: 500; font-size: 0.75rem; color: var(--muted);
   padding: 0.7rem 0.9rem; background: var(--surface-2); border-bottom: 1px solid var(--line); white-space: nowrap;
 }
-.table td { padding: 0.8rem 0.9rem; border-bottom: 1px solid var(--line); vertical-align: middle; }
-.table tr:last-child td { border-bottom: 0; }
-.table tbody tr:hover td { background: #fafbf8; }
+:where(.vd-app) .table td { padding: 0.8rem 0.9rem; border-bottom: 1px solid var(--line); vertical-align: middle; }
+:where(.vd-app) .table tr:last-child td { border-bottom: 0; }
+:where(.vd-app) .table tbody tr:hover td { background: color-mix(in oklab, var(--surface-2) 60%, transparent); }
 
+/* ───────────── Moldura: barra superior ───────────── */
+:where(.vd-app) .topbar {
+  position: sticky; top: 0; z-index: 40;
+  background: color-mix(in oklab, var(--bg) 86%, transparent);
+  backdrop-filter: saturate(1.4) blur(14px); -webkit-backdrop-filter: saturate(1.4) blur(14px);
+  border-bottom: 1px solid var(--line);
+}
+:where(.vd-app) .tab {
+  position: relative; display: inline-flex; align-items: center; gap: 0.5rem;
+  height: 100%; padding: 0 0.85rem; flex: none;
+  font-size: 0.875rem; font-weight: 500; color: var(--muted);
+  transition: color .14s;
+}
+:where(.vd-app) .tab:hover { color: var(--ink); }
+:where(.vd-app) .tab[aria-current="page"] { color: var(--ink); }
+:where(.vd-app) .tab[aria-current="page"]::after {
+  content: ""; position: absolute; left: 0.85rem; right: 0.85rem; bottom: -1px; height: 2px; border-radius: 2px;
+  background: var(--brand);
+  box-shadow: 0 0 12px 1px color-mix(in oklab, var(--brand) 70%, transparent);
+}
+:where(.vd-app) .tab:focus-visible { outline-offset: -4px; border-radius: var(--radius-sm); }
+
+/* ───────────── Sinal "ao vivo" ───────────── */
+:where(.vd-app) .live-dot { position: relative; display: inline-block; width: 8px; height: 8px; flex: none; border-radius: 999px; background: var(--live); }
+:where(.vd-app) .live-dot::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--live);
+  animation: vd-live 2.4s cubic-bezier(.2,.6,.3,1) infinite;
+}
+@keyframes vd-live { 0% { transform: scale(1); opacity: .55; } 70%, 100% { transform: scale(2.6); opacity: 0; } }
+
+/* Menu do usuário */
+:where(.vd-app) .menu-pop {
+  position: absolute; right: 0; top: calc(100% + 8px); z-index: 50; width: 15rem;
+  background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: var(--radius);
+  box-shadow: 0 24px 48px -24px rgb(0 0 0 / .7);
+  padding: 0.375rem;
+}
+:where(.vd-app) .menu-item {
+  display: flex; width: 100%; align-items: center; gap: 0.6rem;
+  height: 2.25rem; padding: 0 0.65rem; border-radius: var(--radius-sm);
+  font-size: 0.875rem; color: var(--ink); text-align: left; cursor: pointer;
+}
+:where(.vd-app) .menu-item:hover { background: var(--surface-3); }
+:where(.vd-app) .menu-item svg { color: var(--muted); }
 }
 
-/* ───────────── Misc ───────────── */
-a { text-underline-offset: 3px; }
-:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
-.btn:focus-visible, .field:focus-visible, input[type="checkbox"]:focus-visible { outline: none; }
-
-.scroll-thin::-webkit-scrollbar { width: 8px; height: 8px; }
-.scroll-thin::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 8px; }
+/* ───────────── Diversos ───────────── */
+:where(.vd-app) .scroll-thin::-webkit-scrollbar { width: 8px; height: 8px; }
+:where(.vd-app) .scroll-thin::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 8px; }
+:where(.vd-app) .no-scrollbar { scrollbar-width: none; }
+:where(.vd-app) .no-scrollbar::-webkit-scrollbar { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { transition: none !important; animation: none !important; }
+  :where(.vd-app) *, :where(.vd-app) *::before, :where(.vd-app) *::after { transition: none !important; animation: none !important; }
 }
 
 /* ───────────── Escritório dos agentes ───────────── */
 .agent-office-svg { width: 96px; height: 120px; image-rendering: pixelated; }
 .agent-office-balloon {
   position: relative; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
-  margin-bottom: 6px; padding: 2px 6px; border: 2px solid var(--ink); border-radius: 4px;
-  background: var(--surface); color: var(--ink); font-size: 0.6875rem; line-height: 1.25; text-align: center;
+  margin-bottom: 6px; padding: 2px 6px; border: 1px solid var(--line-strong); border-radius: 6px;
+  background: var(--surface-3); color: var(--ink); font-size: 0.6875rem; line-height: 1.25; text-align: center;
 }
-.agent-office-balloon-error { border-color: var(--danger); background: var(--danger-bg); color: var(--danger); font-weight: 800; }
+.agent-office-balloon-error { border-color: var(--danger); background: var(--danger-bg); color: var(--danger-ink); font-weight: 800; }
 .agent-office-typing { animation: agent-office-type 0.4s steps(1) infinite; }
 .agent-office-screen { animation: agent-office-blink 1.2s steps(1) infinite; }
 @keyframes agent-office-type { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(0.35px); } }

@@ -7,6 +7,7 @@ export const metadata: Metadata = {
   icons: { icon: "/icon.svg" },
 };
 
+// Cor antiga mantida aqui porque também vale para os sites dos clientes; o painel define a sua.
 export const viewport: Viewport = { themeColor: "#102F29" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

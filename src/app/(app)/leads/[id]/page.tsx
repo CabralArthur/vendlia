@@ -8,7 +8,6 @@ import { Flash } from "@/components/flash";
 import { Submit } from "@/components/submit";
 import { SEGMENTS, segmentById } from "@/server/discovery/segments";
 import { outreachEligibility } from "@/server/scoring";
-import { getOrgSettings } from "@/server/org";
 import { previewUrl } from "@/server/whatsapp/service";
 import { formatPhone } from "@/lib/phone";
 import { addNote, discardLead, markContacted, generatePreview, sendOutreach, setContactPermission, setLeadStageAction, updateBusiness } from "../../_actions/leads";
@@ -31,13 +30,12 @@ export default async function LeadDetail({ params, searchParams }: { params: Pro
   if (!row) notFound();
   const { lead, b } = row;
 
-  const [sources, contacts, events, [site], convs, settings] = await Promise.all([
+  const [sources, contacts, events, [site], convs] = await Promise.all([
     db.select().from(businessSources).where(eq(businessSources.businessId, b.id)),
     db.select().from(contactPoints).where(eq(contactPoints.businessId, b.id)),
     db.select().from(leadEvents).where(eq(leadEvents.leadId, lead.id)).orderBy(desc(leadEvents.createdAt)).limit(60),
     db.select().from(websites).where(eq(websites.leadId, lead.id)).orderBy(desc(websites.createdAt)).limit(1),
     db.select().from(conversations).where(eq(conversations.leadId, lead.id)),
-    getOrgSettings(s.orgId),
   ]);
   const wa = contacts.find((c) => c.channel === "whatsapp");
   const suppressed = b.phoneE164 ? (await db.select({ id: suppressionList.id }).from(suppressionList).where(and(eq(suppressionList.orgId, s.orgId), eq(suppressionList.value, b.phoneE164)))).length > 0 : false;
@@ -51,7 +49,7 @@ export default async function LeadDetail({ params, searchParams }: { params: Pro
     suppressed,
     alreadyContacted: (prior?.n ?? 0) > 0,
     stage: lead.stage,
-    allowColdOutreach: settings.allowColdOutreach,
+    allowColdOutreach: true, // contato frio é sempre permitido (AUTO_POLICY)
     hasPreview: !!site,
   });
 

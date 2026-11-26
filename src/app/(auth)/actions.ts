@@ -43,7 +43,7 @@ export async function signupAction(fd: FormData) {
     redirect("/signup?err=" + encodeURIComponent(e instanceof Error ? e.message : "Erro"));
   }
   await createSession(r.userId, r.orgId);
-  redirect("/onboarding?ok=" + encodeURIComponent("Conta criada! Siga o passo a passo para começar."));
+  redirect("/agentes?ok=" + encodeURIComponent("Conta criada! Conecte seu WhatsApp para os agentes começarem."));
 }
 
 export async function logoutAction() {

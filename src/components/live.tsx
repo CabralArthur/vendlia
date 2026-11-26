@@ -56,11 +56,11 @@ export function Live({ refreshOn = [] }: { refreshOn?: string[] }) {
         <a
           key={t.id}
           href={t.link ?? "#"}
-          className={`pointer-events-auto block rounded-xl border p-4 shadow-xl ${t.priority === "high" ? "border-forest bg-forest text-paper" : "panel"}`}
+          className={`pointer-events-auto block rounded-[var(--radius)] border p-4 ${t.priority === "high" ? "border-[color-mix(in_oklab,var(--brand)_45%,var(--line))] bg-[var(--brand-soft)] text-[var(--ink)] shadow-[var(--glow)]" : "panel shadow-[0_24px_48px_-24px_rgb(0_0_0/.7)]"}`}
         >
           <div className="text-sm font-semibold">{t.title}</div>
           <div className={`mt-1 text-xs ${t.priority === "high" ? "text-paper/75" : "muted"}`}>{t.body}</div>
-          {t.priority === "high" && <div className="mt-2 text-xs font-semibold text-mint">Abrir conversa</div>}
+          {t.priority === "high" && <div className="mt-2 text-xs font-semibold text-[var(--brand-ink)]">Abrir conversa</div>}
         </a>
       ))}
     </div>

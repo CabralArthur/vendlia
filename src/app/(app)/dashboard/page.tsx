@@ -6,7 +6,7 @@ import { Badge, Card, PageHeader, Stat, STAGE_LABEL, INTENT_LABEL, timeAgo } fro
 import { Flash } from "@/components/flash";
 import { getSetupProgress } from "@/server/onboarding";
 import { formatPhone } from "@/lib/phone";
-import { MessagesSquare, Radar } from "lucide-react";
+import { Bot, MessagesSquare } from "lucide-react";
 
 export const metadata = { title: "Visão geral" };
 
@@ -57,7 +57,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         subtitle="Quem respondeu, quem falta contatar e como está o funil."
         actions={
           <>
-            <Link href="/discovery" className="btn btn-secondary"><Radar size={16} /> Prospectar</Link>
+            <Link href="/agentes" className="btn btn-secondary"><Bot size={16} /> Agentes</Link>
             <Link href="/inbox" className="btn btn-primary"><MessagesSquare size={16} /> Abrir Inbox</Link>
           </>
         }
@@ -65,11 +65,11 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       <Flash sp={sp} />
 
       {next && (
-        <Link href="/onboarding" className="panel mb-6 flex flex-wrap items-center gap-4 px-5 py-4 transition-colors hover:border-[var(--line-strong)]">
+        <Link href={next.href} className="panel mb-6 flex flex-wrap items-center gap-4 px-5 py-4 transition-colors hover:border-[var(--line-strong)]">
           <div className="relative h-10 w-10 shrink-0">
             <svg viewBox="0 0 36 36" className="h-10 w-10 -rotate-90" aria-hidden>
               <circle cx="18" cy="18" r="15.5" fill="none" stroke="var(--surface-2)" strokeWidth="4" />
-              <circle cx="18" cy="18" r="15.5" fill="none" stroke="var(--color-mint-600)" strokeWidth="4" strokeLinecap="round" strokeDasharray={`${(doneCount / progress.steps.length) * 97.4} 97.4`} />
+              <circle cx="18" cy="18" r="15.5" fill="none" stroke="var(--brand)" strokeWidth="4" strokeLinecap="round" strokeDasharray={`${(doneCount / progress.steps.length) * 97.4} 97.4`} />
             </svg>
             <span className="absolute inset-0 grid place-items-center text-[0.6875rem] font-bold tabular-nums">{doneCount}/{progress.steps.length}</span>
           </div>
@@ -91,7 +91,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               {waiting.length ? "Responderam com interesse. A automação está pausada nessas conversas." : "Quando um cliente responder com interesse, ele aparece aqui e você recebe um alerta na tela."}
             </p>
           </div>
-          {waiting.length > 0 && <Link href="/inbox?tab=attention" className="btn btn-sm shrink-0 bg-mint text-forest hover:bg-[#5fe0af]">Atender</Link>}
+          {waiting.length > 0 && <Link href="/inbox?tab=attention" className="btn btn-primary btn-sm shrink-0">Atender</Link>}
         </div>
         {waiting.length > 0 && (
           <ul className="border-t border-white/10">
@@ -130,7 +130,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               <div key={f.label} className="grid grid-cols-[140px_1fr_48px] items-center gap-3">
                 <dt className="truncate text-[0.8125rem] font-medium">{f.label}</dt>
                 <div className="h-2 overflow-hidden rounded-full bg-[var(--surface-2)]">
-                  <div className="h-full rounded-full" style={{ width: `${f.v ? Math.max(3, (f.v / maxF) * 100) : 0}%`, background: i === funnel.length - 1 ? "var(--color-mint-600)" : "var(--primary)" }} />
+                  <div className="h-full rounded-full" style={{ width: `${f.v ? Math.max(3, (f.v / maxF) * 100) : 0}%`, background: i === funnel.length - 1 ? "var(--live)" : "var(--brand)" }} />
                 </div>
                 <dd className="text-right text-[0.8125rem] font-semibold tabular-nums">{f.v}</dd>
               </div>

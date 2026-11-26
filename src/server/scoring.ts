@@ -105,7 +105,7 @@ export function outreachEligibility(i: EligibilityInput): { eligible: boolean; r
   if (i.stage === "do_not_contact" || i.stage === "lost" || i.stage === "won") reasons.push(`O lead está como “${STAGE_LABEL[i.stage]}”`);
   if (i.alreadyContacted) reasons.push("Já recebeu o primeiro contato");
   if (!i.hasPreview) reasons.push("O site de demonstração ainda não foi gerado");
-  if (i.permission !== "opt_in" && !i.allowColdOutreach) reasons.push("Primeiro contato sem autorização está desligado em Configurações");
+  if (i.permission !== "opt_in" && !i.allowColdOutreach) reasons.push("Primeiro contato sem autorização está desligado");
   if (i.permission === "unknown" && i.allowColdOutreach) reasons.push("Confirme que o número é comercial (em Contato, escolha a permissão e salve)");
   return { eligible: reasons.length === 0, reasons };
 }

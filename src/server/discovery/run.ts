@@ -57,7 +57,7 @@ export async function runDiscovery(runId: string, fetchImpl?: typeof fetch, opts
     const msg = err instanceof Error ? err.message : String(err);
     await log(msg, "error");
     await db.update(discoveryRuns).set({ status: "failed", error: msg.slice(0, 500), finishedAt: new Date() }).where(eq(discoveryRuns.id, runId));
-    await notify(run.orgId, { type: "discovery_failed", title: "Busca falhou", body: msg.slice(0, 200), link: "/discovery" });
+    await notify(run.orgId, { type: "discovery_failed", title: "Busca falhou", body: msg.slice(0, 200), link: "/agentes" });
     throw err;
   }
 }

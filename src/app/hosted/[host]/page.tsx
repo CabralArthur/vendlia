@@ -1,4 +1,5 @@
 import "@/sites/fonts.css";
+import "@/sites/legacy-base.css";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Site, jsonLd } from "@/sites/render";

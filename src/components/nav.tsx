@@ -1,56 +1,96 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Bot, Users, Radar, MessagesSquare, Settings, Compass, Shield, type LucideIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ChevronDown, LogOut, Shield } from "lucide-react";
+import { logoutAction } from "@/app/(auth)/actions";
 
-type Item = { href: string; label: string; icon: LucideIcon; badgeKey?: string };
+const TABS = [
+  { href: "/dashboard", label: "Visão geral" },
+  { href: "/inbox", label: "Inbox", badgeKey: "inbox" },
+  { href: "/agentes", label: "Agentes" },
+  { href: "/leads", label: "Leads" },
+] as const;
 
-const MAIN: Item[] = [
-  { href: "/dashboard", label: "Visão geral", icon: LayoutDashboard },
-  { href: "/discovery", label: "Prospecção", icon: Radar },
-  { href: "/leads", label: "Leads", icon: Users },
-  { href: "/inbox", label: "Inbox", icon: MessagesSquare, badgeKey: "inbox" },
-  { href: "/agentes", label: "Agentes", icon: Bot },
-];
-const SECONDARY: Item[] = [
-  { href: "/onboarding", label: "Como funciona", icon: Compass },
-  { href: "/settings", label: "Configurações", icon: Settings },
-];
-const OWNER: Item = { href: "/admin", label: "Administração", icon: Shield };
+function isActive(path: string, href: string) {
+  return path === href || path.startsWith(href + "/") || (href === "/leads" && path.startsWith("/studio"));
+}
 
-function NavLink({ it, active, badge }: { it: Item; active: boolean; badge: number }) {
+/** The four main tabs. Scrolls sideways on narrow screens. */
+export function Nav({ badges }: { badges: Record<string, number> }) {
+  const path = usePathname();
   return (
-    <Link
-      href={it.href}
-      aria-current={active ? "page" : undefined}
-      className={`group relative flex h-9 shrink-0 items-center gap-2.5 rounded-md px-3 text-[0.875rem] font-medium transition-colors ${
-        active ? "bg-white/[0.09] text-paper" : "text-paper/70 hover:bg-white/[0.05] hover:text-paper"
-      }`}
-    >
-      {active && <span aria-hidden className="absolute top-2 bottom-2 left-0 hidden w-[3px] rounded-r bg-mint lg:block" />}
-      <it.icon size={17} strokeWidth={1.9} className={active ? "text-mint" : ""} />
-      <span>{it.label}</span>
-      {badge > 0 && (
-        <span className="ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-mint px-1.5 text-[0.6875rem] font-bold text-forest" aria-label={`${badge} aguardando`}>
-          {badge > 99 ? "99+" : badge}
-        </span>
-      )}
-    </Link>
+    <nav aria-label="Principal" className="no-scrollbar -mb-px flex h-full min-w-0 items-stretch overflow-x-auto">
+      {TABS.map((t) => {
+        const n = "badgeKey" in t ? badges[t.badgeKey] ?? 0 : 0;
+        return (
+          <Link key={t.href} href={t.href} className="tab" aria-current={isActive(path, t.href) ? "page" : undefined}>
+            {t.label}
+            {n > 0 && (
+              <span className="num grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[var(--brand)] px-1.5 text-[0.6875rem] font-medium text-[var(--ink)]" aria-label={`${n} aguardando você`}>
+                {n > 99 ? "99+" : n}
+              </span>
+            )}
+          </Link>
+        );
+      })}
+    </nav>
   );
 }
 
-export function Nav({ badges, owner = false }: { badges: Record<string, number>; owner?: boolean }) {
+/** Avatar button with the user's name, Administração (owner only) and Sair. */
+export function UserMenu({ name, org, email, owner }: { name: string; org: string; email: string; owner: boolean }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
   const path = usePathname();
-  const isActive = (href: string) => path === href || path.startsWith(href + "/") || (href === "/leads" && path.startsWith("/studio"));
+  const initials = name.split(/\s+/).filter(Boolean).map((p) => p[0]).slice(0, 2).join("").toUpperCase() || "?";
+
+  useEffect(() => setOpen(false), [path]);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
   return (
-    <nav aria-label="Principal" className="flex gap-1 overflow-x-auto px-3 lg:flex-1 lg:flex-col lg:overflow-visible">
-      {MAIN.map((it) => (
-        <NavLink key={it.href} it={it} active={isActive(it.href)} badge={it.badgeKey ? badges[it.badgeKey] ?? 0 : 0} />
-      ))}
-      <div className="hidden lg:mt-auto lg:block" />
-      {[...(owner ? [OWNER] : []), ...SECONDARY].map((it) => (
-        <NavLink key={it.href} it={it} active={isActive(it.href)} badge={0} />
-      ))}
-    </nav>
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        className="flex h-9 items-center gap-2 rounded-full border border-[var(--line)] bg-[var(--surface)] pr-2.5 pl-1 text-[0.8125rem] text-[var(--ink)] transition-colors hover:border-[var(--line-strong)]"
+      >
+        <span className="grid h-7 w-7 place-items-center rounded-full bg-[var(--brand-soft)] text-[0.6875rem] font-semibold text-[var(--brand-ink)]">{initials}</span>
+        <span className="hidden max-w-[10rem] truncate font-medium sm:inline">{name}</span>
+        <ChevronDown size={14} className="text-[var(--muted)]" aria-hidden />
+      </button>
+      {open && (
+        <div role="menu" className="menu-pop">
+          <div className="px-2.5 pt-2 pb-2.5">
+            <div className="truncate text-[0.875rem] font-medium">{name}</div>
+            <div className="muted truncate text-[0.75rem]">{email}</div>
+            <div className="subtle truncate text-[0.75rem]">{org}</div>
+          </div>
+          <div className="my-1 h-px bg-[var(--line-strong)]" />
+          {owner && (
+            <Link href="/admin" role="menuitem" className="menu-item">
+              <Shield size={15} aria-hidden /> Administração
+            </Link>
+          )}
+          <form action={logoutAction}>
+            <button role="menuitem" className="menu-item">
+              <LogOut size={15} aria-hidden /> Sair
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
   );
 }

@@ -54,9 +54,9 @@ export async function getSetupProgress(orgId: string): Promise<{ steps: SetupSte
     {
       id: "leads",
       title: "Trazer as primeiras empresas",
-      why: "Sem empresas não há para quem vender. Busque por cidade e segmento, importe uma planilha ou cadastre à mão.",
-      href: "/discovery",
-      cta: "Prospectar",
+      why: "Sem empresas não há para quem vender. Com os agentes ligados, o Pesquisador busca empresas sozinho.",
+      href: "/agentes",
+      cta: "Abrir agentes",
       done: (biz?.n ?? 0) > 0,
     },
     {
@@ -71,7 +71,7 @@ export async function getSetupProgress(orgId: string): Promise<{ steps: SetupSte
       id: "whatsapp",
       title: "Conectar um número de WhatsApp",
       why: "Libera o envio automático do primeiro contato e o recebimento das respostas no Inbox. Sem isso, você manda o link da demonstração pelo seu celular.",
-      href: "/settings#whatsapp",
+      href: "/agentes",
       cta: "Conectar",
       done: waOpen,
       blockedBy: evoReady ? undefined : "Falta subir a Evolution API no Railway e preencher EVOLUTION_API_URL / EVOLUTION_API_KEY.",

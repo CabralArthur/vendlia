@@ -5,7 +5,7 @@ import { db, leads, businesses, LEAD_STAGES, type LeadStage } from "@/server/db"
 import { Card, Empty, PageHeader, ScorePill, StageBadge, STAGE_LABEL, Badge } from "@/components/ui";
 import { SelectAll } from "@/components/select-all";
 import { nextStep } from "@/lib/labels";
-import { Search, Radar, Sparkles, Send, X, Trash2, RotateCcw, Star, MapPin, LayoutGrid, Rows3, MessageCircle, AtSign, ArrowUpRight } from "lucide-react";
+import { Bot, Search, Radar, Sparkles, Send, X, Trash2, RotateCcw, Star, MapPin, LayoutGrid, Rows3, MessageCircle, AtSign, ArrowUpRight } from "lucide-react";
 import { Flash } from "@/components/flash";
 import { Submit } from "@/components/submit";
 import { SEGMENTS, segmentById } from "@/server/discovery/segments";
@@ -103,7 +103,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
       <PageHeader
         title="Leads"
         subtitle={`${n.toLocaleString("pt-BR")} ${n === 1 ? "empresa" : "empresas"}, das mais promissoras para as menos`}
-        actions={<Link href="/discovery" className="btn btn-primary"><Radar size={16} /> Prospectar</Link>}
+        actions={<Link href="/agentes" className="btn btn-secondary"><Bot size={16} /> Agentes</Link>}
       />
       <Flash sp={sp} />
 
@@ -156,8 +156,8 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
             Tente outra etapa ou tipo de negócio.
           </Empty>
         ) : (
-          <Empty title="Nenhum lead ainda" icon={<Radar size={18} />} action={<Link href="/discovery" className="btn btn-primary">Buscar empresas</Link>}>
-            Busque por cidade e tipo de negócio, importe uma planilha ou cadastre uma empresa.
+          <Empty title="Nenhum lead ainda" icon={<Radar size={18} />} action={<Link href="/agentes" className="btn btn-primary">Abrir agentes</Link>}>
+            Com os agentes ligados, o Pesquisador traz empresas sem site para cá.
           </Empty>
         )
       ) : (
@@ -205,10 +205,10 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                             <span className="text-4xl font-semibold text-[var(--muted)] opacity-60">{b.name.slice(0, 1).toUpperCase()}</span>
                           </div>
                         )}
-                        <label className="absolute top-2 left-2 grid h-8 w-8 cursor-pointer place-items-center rounded-md bg-white/95 shadow-sm">
+                        <label className="absolute top-2 left-2 grid h-8 w-8 cursor-pointer place-items-center rounded-md bg-[color-mix(in_oklab,var(--bg)_82%,transparent)] ring-1 ring-[var(--line-strong)] backdrop-blur-sm">
                           <input type="checkbox" name="ids" value={lead.id} aria-label={`Selecionar ${b.name}`} />
                         </label>
-                        <span className="absolute top-2 right-2 rounded-md bg-white/95 px-2 py-1 shadow-sm"><ScorePill score={lead.score} /></span>
+                        <span className="absolute top-2 right-2 rounded-md bg-[color-mix(in_oklab,var(--bg)_82%,transparent)] px-2 py-1 ring-1 ring-[var(--line-strong)] backdrop-blur-sm"><ScorePill score={lead.score} /></span>
                       </div>
                       <div className="flex flex-1 flex-col gap-2 p-4">
                         <div className="flex items-start justify-between gap-3">

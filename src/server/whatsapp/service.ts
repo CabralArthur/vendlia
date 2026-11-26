@@ -543,8 +543,8 @@ export async function processProviderEvent(providerEventId: string, opts: { fetc
         await notify(inst.orgId, {
           type: "instance_down",
           title: `WhatsApp "${inst.label}" desconectou`,
-          body: `Motivo: ${d.statusReason ?? "desconhecido"}. Reconecte em Configurações > WhatsApp.`,
-          link: "/settings",
+          body: `Motivo: ${d.statusReason ?? "desconhecido"}. Reconecte em Agentes.`,
+          link: "/agentes",
           priority: "high",
         });
       }
