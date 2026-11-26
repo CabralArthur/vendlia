@@ -355,7 +355,8 @@ export async function sendQueuedMessage(messageId: string, opts: { client?: Evol
   } else if (msg.author === "ai" && !automationMaySpeak(conv.state)) return cancel("Humano assumiu a conversa");
   if (inst.status !== "open") return { status: "delay", until: new Date(Date.now() + 5 * 60_000), reason: "Número desconectado" };
 
-  if (msg.kind === "outreach" || msg.kind === "followup") {
+  // Recovery nudges are unsolicited too: same pacing as cold messages (but the lead did reply before).
+  if (msg.kind === "outreach" || msg.kind === "followup" || msg.kind === "recovery") {
     if (inst.paused) return { status: "delay", until: new Date(Date.now() + 30 * 60_000), reason: "Número pausado" };
     // A lead that replied (or was blocked) meanwhile must not receive a cold message.
     if (conv.lastInboundAt && msg.kind === "followup") return cancel("Lead já respondeu");

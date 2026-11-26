@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { businesses, conversations, db, leads, messages } from "@/server/db";
 import { llmJson } from "@/server/ai/llm";
@@ -7,6 +7,7 @@ import { queueOutreach, queueReply } from "@/server/whatsapp/service";
 import type { AgentCtx, AgentOutcome } from "./runtime";
 
 const MAX_SKIPPED = 200;
+const MAX_RECOVERIES = 20;
 const DAY_MS = 86400_000;
 const RECOVERABLE_STAGES = ["replied", "interested", "proposal_sent", "negotiation"] as const;
 const FALLBACK = "Oi! Passando para saber se ficou alguma dúvida sobre o site da {{empresa}}. Se preferir, é só responder SAIR.";
@@ -54,8 +55,9 @@ export async function runOutreach(ctx: AgentCtx, opts: { now?: Date; fetchImpl?:
     }
   }
 
-  // 2. Recovery of stalled conversations
+  // 2. Recovery of stalled conversations (recent ones only: an ancient conversation is not revived)
   const recoveryCutoff = new Date(now.getTime() - recoveryAfterDays * DAY_MS);
+  const recoveryOldest = new Date(now.getTime() - giveUpAfterDays * DAY_MS);
   const stalled = await db
     .select({ id: conversations.id, leadId: conversations.leadId, name: businesses.name, segment: businesses.segment, city: businesses.city })
     .from(conversations)
@@ -67,10 +69,13 @@ export async function runOutreach(ctx: AgentCtx, opts: { now?: Date; fetchImpl?:
         eq(conversations.state, "AI_ACTIVE"),
         inArray(leads.stage, [...RECOVERABLE_STAGES]),
         lt(conversations.lastInboundAt, recoveryCutoff),
+        gt(conversations.lastInboundAt, recoveryOldest),
         sql`(select m.direction from messages m where m.conversation_id = ${conversations.id} order by m.created_at desc, m.id desc limit 1) = 'out'`,
         sql`not exists (select 1 from messages m where m.conversation_id = ${conversations.id} and m.kind = 'recovery')`,
       ),
-    );
+    )
+    .orderBy(desc(conversations.lastInboundAt))
+    .limit(Math.min(contactsPerDay, MAX_RECOVERIES));
   for (const c of stalled) {
     const text = await recoveryText(ctx, c, opts.fetchImpl);
     const r = await queueReply(orgId, c.id, text, "ai", null, "recovery");

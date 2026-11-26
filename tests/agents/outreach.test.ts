@@ -6,6 +6,7 @@ import { defaultAgentSettings } from "@/lib/agents";
 import { generateSiteForLead } from "@/server/sites/service";
 import { resetEnvCache } from "@/server/env";
 import { runOutreach } from "@/server/agents/outreach";
+import { sendQueuedMessage } from "@/server/whatsapp/service";
 import type { AgentCtx } from "@/server/agents/runtime";
 import { resetDb } from "./../helpers";
 
@@ -120,6 +121,41 @@ describe("runOutreach", () => {
     expect(rec[0]!.body).toBe(FALLBACK);
     await runOutreach(ctx, { now: NOW });
     expect(await msgsOf("recovery")).toHaveLength(1);
+  });
+
+  it("limita as recuperações por execução a contactsPerDay", async () => {
+    for (const name of ["Alfa", "Beta", "Gama"]) {
+      const { leadId, phone } = await mkLead(name, 50, "interested");
+      const c = await mkConv(leadId, phone, "AI_ACTIVE", daysAgo(4));
+      await msg(c, "in", "inbound", daysAgo(4));
+      await msg(c, "out", "reply", daysAgo(3.9));
+    }
+    const out = await runOutreach(makeCtx(2).ctx, { now: NOW });
+    expect(out.stats.recovered).toBe(2);
+    expect(await msgsOf("recovery")).toHaveLength(2);
+  });
+
+  it("não reaviva conversa parada há mais que giveUpAfterDays", async () => {
+    const { leadId, phone } = await mkLead("Alfa", 50, "interested");
+    const c = await mkConv(leadId, phone, "AI_ACTIVE", daysAgo(30));
+    await msg(c, "in", "inbound", daysAgo(30));
+    await msg(c, "out", "reply", daysAgo(29.9));
+    const out = await runOutreach(makeCtx().ctx, { now: NOW });
+    expect(out.stats.recovered).toBe(0);
+    expect(await msgsOf("recovery")).toHaveLength(0);
+  });
+
+  it("mensagem de recuperação respeita o horário comercial", async () => {
+    const { leadId, phone } = await mkLead("Alfa", 50, "interested");
+    const c = await mkConv(leadId, phone, "AI_ACTIVE", daysAgo(4));
+    await msg(c, "in", "inbound", daysAgo(4));
+    await msg(c, "out", "reply", daysAgo(3.9));
+    await runOutreach(makeCtx().ctx, { now: NOW });
+    const [rec] = await msgsOf("recovery");
+    const night = new Date("2026-11-10T02:00:00Z"); // 23:00 em Brasília
+    const out = await sendQueuedMessage(rec!.id, { now: night });
+    expect(out.status).toBe("delay");
+    expect((await msgsOf("recovery"))[0]!.status).toBe("queued");
   });
 
   it("não recupera conversa com humano", async () => {
