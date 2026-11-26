@@ -3,13 +3,14 @@ import { notFound } from "next/navigation";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { requireSession } from "@/server/auth";
 import { db, leads, businesses, businessSources, contactPoints, leadEvents, websites, conversations, messages, suppressionList, LEAD_STAGES, TEMPLATES } from "@/server/db";
-import { Badge, Card, Check, Field, Notice, PageHeader, StageBadge, STAGE_LABEL, CONVERSATION_LABEL, PERMISSION_LABEL, SITE_STATUS_LABEL } from "@/components/ui";
+import { Badge, Card, Check, Field, Flag, Notice, PageHeader, StageBadge, STAGE_LABEL, CONVERSATION_LABEL, PERMISSION_LABEL, SITE_STATUS_LABEL } from "@/components/ui";
 import { Flash } from "@/components/flash";
 import { Submit } from "@/components/submit";
 import { SEGMENTS, segmentById } from "@/server/discovery/segments";
 import { outreachEligibility } from "@/server/scoring";
 import { previewUrl } from "@/server/whatsapp/service";
 import { formatPhone } from "@/lib/phone";
+import { marketOf } from "@/lib/markets";
 import { addNote, discardLead, markContacted, generatePreview, sendOutreach, setContactPermission, setLeadStageAction, updateBusiness } from "../../_actions/leads";
 import { followUpNow } from "../../_actions/sites";
 import { nextStep } from "@/lib/labels";
@@ -53,6 +54,7 @@ export default async function LeadDetail({ params, searchParams }: { params: Pro
     hasPreview: !!site,
   });
 
+  const market = marketOf(b.country);
   const place = [b.neighborhood, b.city && b.state ? `${b.city}/${b.state}` : b.city].filter(Boolean).join(", ");
   const SOURCE: Record<string, string> = { osm: "OpenStreetMap", google_places: "Google Maps", csv: "planilha", manual: "cadastro manual", brasilapi: "Receita Federal" };
   const fmt = (d: Date) => d.toLocaleString("pt-BR", { timeZone: "America/Recife", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -67,15 +69,20 @@ export default async function LeadDetail({ params, searchParams }: { params: Pro
     <>
       <PageHeader
         back={<Link href="/leads" className="muted hover:text-[var(--ink)]">Leads</Link>}
-        title={b.name}
-        subtitle={
-          <span className="inline-flex flex-wrap items-center gap-2">
+        title={
+          <span className="inline-flex flex-wrap items-center gap-3">
+            <Flag country={b.country} className="text-[1.5rem]" />
+            <span>{b.name}</span>
             <StageBadge stage={lead.stage} />
-            <span>{segmentById(b.segment).label}{place ? ` em ${place}` : ""}</span>
+          </span>
+        }
+        subtitle={
+          <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>{segmentById(b.segment).label}{place ? ` em ${place}` : ""}, {market.name}</span>
             {b.rating && b.ratingCount ? (
-              <span className="inline-flex items-center gap-1 font-semibold text-[var(--ink)]">
-                <Star size={13} className="fill-[#f5b301] text-[#f5b301]" aria-hidden />
-                {b.rating.toFixed(1).replace(".", ",")} <span className="muted font-normal">({b.ratingCount.toLocaleString("pt-BR")} avaliações no Google)</span>
+              <span className="inline-flex items-center gap-1 text-[var(--ink)]">
+                <Star size={13} className="fill-[var(--warn)] text-[var(--warn)]" aria-hidden />
+                <span className="num font-medium">{b.rating.toFixed(1).replace(".", ",")}</span> <span className="muted">({b.ratingCount.toLocaleString("pt-BR")} avaliações no Google)</span>
               </span>
             ) : null}
           </span>
@@ -139,7 +146,7 @@ export default async function LeadDetail({ params, searchParams }: { params: Pro
                   </div>
                 )}
                 <div className="mt-4 flex flex-wrap items-center gap-2">
-                  <Link href={`/studio/${site.id}`} className="btn btn-primary"><PenLine size={15} /> Editar e publicar</Link>
+                  <Link href={`/studio/${site.id}`} className="btn btn-primary"><PenLine size={15} aria-hidden /> Editar site no Studio</Link>
                   <a href={previewUrl(site)} target="_blank" rel="noreferrer" className="btn btn-secondary"><ExternalLink size={15} /> Ver como o cliente</a>
                   <form action={generatePreview} className="ml-auto flex items-center gap-2">
                     <input type="hidden" name="leadId" value={lead.id} />
@@ -281,7 +288,7 @@ export default async function LeadDetail({ params, searchParams }: { params: Pro
         <div className="space-y-6">
           <Card title="Nota de oportunidade">
             <div className="flex items-baseline gap-2">
-              <span className="text-[2.25rem] font-bold leading-none tracking-[-0.03em] tabular-nums">{lead.score}</span>
+              <span className="num text-[2.25rem] font-medium leading-none">{lead.score}</span>
               <span className="muted text-sm">de 100</span>
             </div>
             <p className="mt-2 text-sm"><span className="font-semibold">Próximo passo:</span> {nextStep({ stage: lead.stage, websiteStatus: b.websiteStatus, hasPhone: !!b.phoneE164, hasSite: !!site, active: b.active })}</p>
@@ -289,7 +296,7 @@ export default async function LeadDetail({ params, searchParams }: { params: Pro
               {positives.map((f) => (
                 <li key={f.label} className="flex items-start justify-between gap-3">
                   <span>{f.label}</span>
-                  <span className={`shrink-0 font-semibold tabular-nums ${f.points < 0 ? "text-[var(--danger)]" : "text-[var(--ok)]"}`}>{f.points > 0 ? "+" : ""}{f.points}</span>
+                  <span className={`shrink-0 font-semibold tabular-nums ${f.points < 0 ? "text-[var(--danger-ink)]" : "text-[var(--ok)]"}`}>{f.points > 0 ? "+" : ""}{f.points}</span>
                 </li>
               ))}
             </ul>

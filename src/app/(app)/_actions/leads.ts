@@ -1,80 +1,22 @@
 "use server";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { requireSession } from "@/server/auth";
 import { act, str } from "@/server/action";
 import { db, businesses, leads, contactPoints, LEAD_STAGES, WEBSITE_STATUSES, suppressionList } from "@/server/db";
 import { enqueue, QUEUES } from "@/server/queue";
 import { SEGMENTS } from "@/server/discovery/segments";
-import { ingestCandidates, rescoreLead } from "@/server/discovery/ingest";
-import { mapCsvRows, parseCsv, DEFAULT_LIMIT, MAX_LIMIT, type Candidate } from "@/server/discovery/connectors";
+import { rescoreLead } from "@/server/discovery/ingest";
 import { setStage, logLeadEvent, audit } from "@/server/events";
 import { setSiteGen } from "@/server/sites/progress";
 import { llmConfigured } from "@/server/ai/llm";
-import { suggestSearches } from "@/server/ai/prospect";
-import { startDiscoveryRun } from "@/server/discovery/start";
 import { queueOutreach } from "@/server/whatsapp/service";
 import { normalizePhone } from "@/lib/phone";
-import { marketOf, MARKET_IDS, type MarketId } from "@/lib/markets";
+import { marketOf } from "@/lib/markets";
 import { normalizeName, onlyDigits } from "@/lib/text";
 import { UF_DDD, type SegmentId } from "@/server/discovery/segments";
-import { env } from "@/server/env";
 
 const segIds = SEGMENTS.map((s) => s.id) as [SegmentId, ...SegmentId[]];
-
-export async function startDiscovery(fd: FormData) {
-  const s = await requireSession();
-  return act("/discovery", async () => {
-    const p = z
-      .object({ source: z.enum(["osm", "google_places"]), country: z.enum(MARKET_IDS as [MarketId, ...MarketId[]]).default("BR"), city: z.string().min(2), state: z.string().max(2).optional(), segment: z.enum(segIds), neighborhood: z.string().max(80).optional(), limit: z.coerce.number().min(5).max(MAX_LIMIT).default(DEFAULT_LIMIT) })
-      .parse({ source: str(fd, "source"), country: str(fd, "country").toUpperCase() || undefined, city: str(fd, "city"), state: str(fd, "state").toUpperCase() || undefined, segment: str(fd, "segment"), neighborhood: str(fd, "neighborhood") || undefined, limit: str(fd, "limit") || undefined });
-    if (p.country === "BR" && p.state?.length !== 2) throw new Error("Informe a UF.");
-    await startDiscoveryRun(s.orgId, { ...p, state: p.country === "BR" ? p.state : undefined });
-    return "Busca iniciada. Acompanhe o andamento abaixo.";
-  });
-}
-
-export async function importCsv(fd: FormData) {
-  const s = await requireSession();
-  return act("/discovery", async () => {
-    const file = fd.get("file");
-    if (!(file instanceof File) || file.size === 0) throw new Error("Selecione um arquivo CSV.");
-    if (file.size > 5_000_000) throw new Error("Arquivo muito grande (máx. 5 MB).");
-    const origin = str(fd, "origin");
-    if (origin.length < 3) throw new Error("Informe a origem dos dados (ex.: lista própria, fornecedor licenciado).");
-    const rows = parseCsv(await file.text()).slice(0, 5000);
-    const segment = z.enum(segIds).parse(str(fd, "segment"));
-    const cands = mapCsvRows(rows, { segment, city: str(fd, "city") || undefined, state: str(fd, "state").toUpperCase() || undefined }).map((c) => ({ ...c, license: `Importado pelo operador — origem: ${origin}` }));
-    if (!cands.length) throw new Error("Nenhuma linha válida. A coluna 'nome' é obrigatória.");
-    const r = await ingestCandidates(s.orgId, cands);
-    await audit(s.orgId, s.userId, "import.csv", undefined, { rows: rows.length, origin, ...r, leadIds: undefined });
-    return `${r.created} novas empresas, ${r.updated} atualizadas, ${r.skipped} ignoradas.`;
-  });
-}
-
-export async function addManualBusiness(fd: FormData) {
-  const s = await requireSession();
-  return act("/discovery", async () => {
-    const name = str(fd, "name");
-    if (name.length < 2) throw new Error("Informe o nome.");
-    const c: Candidate = {
-      source: "manual",
-      externalId: `${normalizeName(name)}|${onlyDigits(str(fd, "phone")) || Date.now()}`,
-      license: "Cadastro manual do operador",
-      payload: { by: s.userId },
-      name,
-      segment: z.enum(segIds).parse(str(fd, "segment")),
-      phone: str(fd, "phone") || undefined,
-      city: str(fd, "city") || undefined,
-      state: str(fd, "state").toUpperCase() || undefined,
-      website: str(fd, "website") || undefined,
-      instagram: str(fd, "instagram") || undefined,
-      address: str(fd, "address") || undefined,
-    };
-    const r = await ingestCandidates(s.orgId, [c]);
-    return r.created ? "Empresa cadastrada." : "Empresa já existia — dados mesclados.";
-  });
-}
 
 export async function updateBusiness(fd: FormData) {
   const s = await requireSession();
@@ -166,54 +108,6 @@ export async function generatePreview(fd: FormData) {
   });
 }
 
-function ids(fd: FormData) {
-  return fd.getAll("ids").map(String).filter(Boolean).slice(0, 200);
-}
-
-export async function bulkAction(fd: FormData) {
-  const s = await requireSession();
-  const back = str(fd, "back") || "/leads";
-  return act(back, async () => {
-    const list = ids(fd);
-    if (!list.length) throw new Error("Selecione ao menos um lead.");
-    const owned = await db.select({ id: leads.id }).from(leads).where(and(eq(leads.orgId, s.orgId), inArray(leads.id, list)));
-    const op = str(fd, "op");
-    if (op === "preview") {
-      for (const l of owned) {
-        await setSiteGen(l.id, { status: "queued", step: "", mode: llmConfigured() ? "ai" : "template", startedAt: Date.now() });
-        await enqueue(QUEUES.sites, "generate", { orgId: s.orgId, leadId: l.id, mode: "ai" }, { jobId: `site-${l.id}-${Date.now()}`, attempts: 1 });
-      }
-      return `${owned.length} demonstrações sendo geradas.`;
-    }
-    if (op === "outreach") {
-      let ok = 0;
-      const fails: string[] = [];
-      for (const l of owned) {
-        const r = await queueOutreach(s.orgId, l.id, s.userId);
-        if (r.ok) ok++;
-        else fails.push(r.reason);
-      }
-      const why = fails.length ? ` ${fails.length} não elegíveis (ex.: ${fails[0]}).` : "";
-      return `${ok} contatos enfileirados — envio gradual em horário comercial.${why}`;
-    }
-    if (op === "discard") {
-      for (const l of owned) {
-        await db.update(leads).set({ lostReason: "Descartado pelo operador" }).where(eq(leads.id, l.id));
-        await setStage(s.orgId, l.id, "lost", s.userId);
-      }
-      return `${owned.length} ${owned.length === 1 ? "lead descartado" : "leads descartados"}. Eles ficam em Etapa → Descartados.`;
-    }
-    if (op === "restore") {
-      for (const l of owned) {
-        await db.update(leads).set({ lostReason: null }).where(eq(leads.id, l.id));
-        await setStage(s.orgId, l.id, "qualified", s.userId);
-      }
-      return `${owned.length} ${owned.length === 1 ? "lead voltou" : "leads voltaram"} para a lista.`;
-    }
-    throw new Error("Operação inválida");
-  });
-}
-
 export async function sendOutreach(fd: FormData) {
   const s = await requireSession();
   const leadId = str(fd, "leadId");
@@ -250,20 +144,6 @@ export async function discardLead(fd: FormData) {
     await db.update(leads).set({ lostReason: "Descartado pelo operador" }).where(eq(leads.id, leadId));
     await setStage(s.orgId, leadId, "lost", s.userId, l.stage);
     return "Lead descartado. Ele fica em Etapa → Descartados, se precisar recuperar.";
-  });
-}
-
-/** Asks the AI where to search next (segment + city + neighborhood), based on the region and past results. */
-export async function suggestSearchesAction(fd: FormData) {
-  const s = await requireSession();
-  return act("/discovery#sugestoes", async () => {
-    if (!llmConfigured()) throw new Error("Configure a OPENROUTER_API_KEY no Railway para usar as sugestões da IA.");
-    const city = str(fd, "city");
-    const state = str(fd, "state").toUpperCase();
-    if (city.length < 2 || state.length !== 2) throw new Error("Informe a cidade e a UF.");
-    const r = await suggestSearches(s.orgId, { city, state, focus: str(fd, "focus").slice(0, 300) || undefined });
-    if (!r.data) throw new Error(`Não consegui gerar sugestões: ${r.error}`);
-    return `${r.data.items.length} sugestões prontas.`;
   });
 }
 

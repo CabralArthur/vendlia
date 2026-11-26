@@ -19,12 +19,16 @@ export function Composer({ conversationId, suggestion, disabled }: { conversatio
   useEffect(() => {
     setText("");
   }, [conversationId]);
-  if (disabled) return <div className="muted border-t border-[var(--line)] p-4 text-center text-sm">{disabled}</div>;
+  if (disabled) return <div className="border-t border-[var(--line)] px-5 py-4 text-center text-[0.8125rem] text-[var(--muted)]">{disabled}</div>;
   return (
-    <div className="border-t border-[var(--line)] p-3">
+    <div className="px-5 pt-3 pb-4">
       {suggestion && (
-        <button type="button" onClick={() => setText(suggestion)} className="mb-2 block w-full rounded-lg border border-dashed border-[var(--accent)] px-3 py-2 text-left text-xs">
-          <span className="font-semibold text-[var(--ok)]">Sugestão de resposta:</span> {suggestion}
+        <button
+          type="button"
+          onClick={() => setText(suggestion)}
+          className="mb-2.5 block w-full rounded-[var(--radius-sm)] border border-dashed border-[color-mix(in_oklab,var(--brand)_50%,var(--line))] bg-[color-mix(in_oklab,var(--brand-soft)_50%,transparent)] px-3 py-2 text-left text-[0.8125rem] text-[var(--muted)] transition-colors hover:text-[var(--ink)]"
+        >
+          <span className="font-medium text-[var(--brand-ink)]">Usar sugestão da IA:</span> {suggestion}
         </button>
       )}
       <form
@@ -47,7 +51,8 @@ export function Composer({ conversationId, suggestion, disabled }: { conversatio
             }
           }}
           rows={2}
-          placeholder="Escreva sua resposta… (Enter envia, Shift+Enter quebra linha)"
+          placeholder="Escreva sua resposta. Enter envia, Shift+Enter quebra a linha."
+          aria-label="Sua resposta"
           className="field min-h-11 flex-1 resize-none"
           required
         />
