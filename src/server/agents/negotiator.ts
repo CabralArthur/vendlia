@@ -123,9 +123,10 @@ function amountsIn(text: string): Amount[] {
   return out;
 }
 
-const MONTHLY_AFTER = /^[^\p{L}\d]{0,4}(?:(?:\/|por|ao|al|a|per|each|cada|every)\s*)?(?:m[eê]s|month|mo|mensais|mensal|mensuales?|monthly)(?!\p{L})/iu;
+/** The marker after an amount must sit in the same clause: ". ", ", ", " | ", ":" or a new line end it. */
+const MONTHLY_AFTER = /^[^\p{L}\d.,|:\n\r]{0,4}(?:(?:\/|por|ao|al|a|per|each|cada|every)\s*)?(?:m[eê]s|month|mo|mensais|mensal|mensuales?|monthly)(?!\p{L})/iu;
 const MONTHLY_BEFORE = /(?:mensalidade|mensal|mensualidad|mensual|monthly|per month|por m[eê]s|al mes)[^\d]{0,25}$/iu;
-const SETUP_AFTER = /^[^\p{L}\d]{0,4}(?:(?:de|da|do|pela|pelo|para|por|o|a|the|for|el|la|in|no|na|en)\s+)*(?:implanta|instala|setup|set up|site|total|upfront|one[- ]time|entrada|implementaci|contado|[àa] vista|pago [uú]nico)/iu;
+const SETUP_AFTER = /^[^\p{L}\d.,|:\n\r]{0,4}(?:(?:de|da|do|pela|pelo|para|por|o|a|the|for|el|la|in|no|na|en)\s+)*(?:implanta|instala|setup|set up|site|total|upfront|one[- ]time|entrada|implementaci|contado|[àa] vista|pago [uú]nico)/iu;
 const SETUP_BEFORE = /(?:implanta\p{L}*|instala\p{L}*|setup|set up|site completo|total|entrada|upfront|implementaci\p{L}*)[^\d]{0,25}$/iu;
 
 /** Whether an amount is written as the monthly fee, the setup price, or either. */
@@ -134,8 +135,11 @@ function roleOf(text: string, a: Amount, hasMonthly: boolean): "monthly" | "setu
   const before = text.slice(Math.max(0, a.start - 40), a.start);
   if (MONTHLY_AFTER.test(after)) return "monthly";
   if (SETUP_AFTER.test(after)) return "setup";
-  if (MONTHLY_BEFORE.test(before)) return "monthly";
-  if (SETUP_BEFORE.test(before)) return "setup";
+  // Both labels before it ("mensal e implantação: R$ 497"): the nearest one names the amount.
+  const monthlyAt = before.search(MONTHLY_BEFORE);
+  const setupAt = before.search(SETUP_BEFORE);
+  if (monthlyAt >= 0 && monthlyAt >= setupAt) return "monthly";
+  if (setupAt >= 0) return "setup";
   // "X + Y/mês": once one amount is the monthly fee, the others are the setup price.
   return hasMonthly ? "setup" : "any";
 }

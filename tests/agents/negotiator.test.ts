@@ -99,6 +99,20 @@ describe("validateNegotiation", () => {
     expect(validateNegotiation(dec({ reply: "A mensalidade fica R$ 50 e a implantação R$ 500" }), ctx())).toMatchObject({ ok: true });
     expect(validateNegotiation(dec({ reply: "R$ 500 o site completo" }), ctx())).toMatchObject({ ok: true });
   });
+  it("lista de preços com rótulos: o marcador mais perto vale, sem atravessar . , | : ou quebra de linha", () => {
+    const c = { ...ctx(), list: { setupCents: 49700, monthlyCents: 4900 } };
+    for (const reply of [
+      "Valor de implantação: R$ 497. Mensal: R$ 49.",
+      "Setup: R$ 497 | Mensal: R$ 49",
+      "O site é R$ 497, mensal de R$ 49",
+      "Implantação R$ 497\nMensal R$ 49",
+      "Sem mensal, implantação R$ 497",
+    ]) {
+      expect(validateNegotiation(dec({ reply }), c), reply).toMatchObject({ ok: true });
+    }
+    expect(validateNegotiation(dec({ reply: "R$ 49 o site completo" }), c)).toEqual({ ok: false, escalate: "Valor não autorizado na resposta" });
+    expect(validateNegotiation(dec({ reply: "Valor de implantação: R$ 49. Mensal: R$ 497." }), c)).toEqual({ ok: false, escalate: "Valor não autorizado na resposta" });
+  });
   it("grátis, metade e equivalentes escalam", () => {
     for (const reply of ["O primeiro mês é grátis", "Faço de graça", "Faço pela metade do preço", "First month free", "Half price today", "El primer mes gratis", "Sin costo la instalación"]) {
       expect(validateNegotiation(dec({ reply }), ctx()), reply).toMatchObject({ ok: false });
