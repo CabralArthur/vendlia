@@ -1,9 +1,11 @@
 import { z } from "zod";
 import type { AgentSettings } from "@/lib/agents";
+import { MARKET_IDS, type Currency } from "@/lib/markets";
+import { normalizePhone } from "@/lib/phone";
 
 /** "49,90", "49.90", "1.234,56", "1.500", "199.5" → reais as a number; NaN when it is not a number. */
 export function parseReais(raw: string): number {
-  const v = raw.trim().replace(/^R\$\s*/i, "");
+  const v = raw.trim().replace(/^(R\$|US\$|\$|€)\s*/i, "");
   if (!v) return NaN;
   let norm: string;
   if (v.includes(",")) norm = v.replace(/\./g, "").replace(",", ".");
@@ -23,30 +25,34 @@ function check<T>(schema: z.ZodType<T>, v: unknown): T {
   return r.data;
 }
 
-/** Builds a complete, valid AgentSettings from the form; blank numbers keep `current`. Throws pt-BR messages. */
-export function parseAgentSettings(fd: FormData, current: AgentSettings): AgentSettings {
-  const on = (k: string) => fd.get(k) === "on";
-  const n = (k: string, min: number, max: number, label: string, fallback: number) => {
-    const raw = trim(fd, k);
-    return check(
-      z.number({ error: `${label}: informe um número.` }).int(`${label}: use um número inteiro.`).min(min, `${label}: mínimo ${min}.`).max(max, `${label}: máximo ${max}.`),
-      raw === "" ? fallback : Number(raw),
-    );
-  };
-  const city = trim(fd, "city");
-  const state = trim(fd, "state").toUpperCase();
-  if (city && !/^[A-Z]{2}$/.test(state)) throw new Error("UF: informe 2 letras (ex.: PE).");
-  const c = current;
-  const recoveryAfterDays = n("recoveryAfterDays", 1, 30, "Recuperar após (dias)", c.outreach.recoveryAfterDays);
-  const giveUpAfterDays = n("giveUpAfterDays", 1, 60, "Desistir após (dias)", c.outreach.giveUpAfterDays);
-  if (giveUpAfterDays <= recoveryAfterDays) throw new Error("Desistir após (dias) precisa ser maior que Recuperar após (dias).");
-  return {
-    enabled: on("enabled"),
-    researcher: { on: on("researcher.on"), searchesPerDay: n("searchesPerDay", 0, 10, "Buscas por dia", c.researcher.searchesPerDay), region: city ? { city: city.slice(0, 80), state } : null, worldwide: c.researcher.worldwide },
-    filter: { on: on("filter.on"), minScore: n("minScore", 0, 100, "Nota mínima", c.filter.minScore), sitesPerDay: n("sitesPerDay", 0, 100, "Sites por dia", c.filter.sitesPerDay) },
-    outreach: { on: on("outreach.on"), contactsPerDay: n("contactsPerDay", 0, 200, "Contatos por dia", c.outreach.contactsPerDay), recoveryAfterDays, giveUpAfterDays },
-    negotiator: { on: on("negotiator.on"), maxDiscountPct: n("maxDiscountPct", 0, 30, "Desconto máximo", c.negotiator.maxDiscountPct), maxRepliesPerDay: n("maxRepliesPerDay", 1, 50, "Respostas por dia", c.negotiator.maxRepliesPerDay) },
-    closer: { on: on("closer.on") },
-    markets: c.markets,
-  };
+/** Liga ou desliga um país (`market`, `value` "1"/"0"); nunca deixa todos desligados. */
+export function withMarket(current: AgentSettings["markets"], fd: FormData): AgentSettings["markets"] {
+  const id = check(z.enum(MARKET_IDS as [string, ...string[]], { error: "País inválido." }), trim(fd, "market")) as keyof AgentSettings["markets"];
+  const next = { ...current, [id]: trim(fd, "value") === "1" };
+  if (!MARKET_IDS.some((m) => next[m])) throw new Error("Deixe pelo menos um país ligado.");
+  return next;
+}
+
+/** Número do operador para alertas: vazio remove (null); com "+" aceita qualquer país, sem "+" é brasileiro. */
+export function parseOperatorWhatsapp(raw: string): string | null {
+  const v = raw.trim();
+  if (!v) return null;
+  const op = normalizePhone(v, "BR");
+  if (!op) throw new Error("Número inválido. Use DDD e número, ou +código do país.");
+  return op;
+}
+
+const money = (label: string) =>
+  z.preprocess(
+    (v) => (typeof v === "string" ? parseReais(v) : NaN),
+    z.number({ error: `${label}: informe um valor.` }).min(0, `${label}: não pode ser negativo.`).max(1_000_000, `${label}: valor muito alto.`),
+  );
+
+/** Preço do site numa moeda: implantação e mensalidade, em centavos. Vazio vale 0. */
+export function parsePriceForm(fd: FormData): { currency: Currency; setupPriceCents: number; monthlyPriceCents: number } {
+  const p = check(
+    z.object({ currency: z.enum(["BRL", "USD", "EUR"], { error: "Moeda inválida." }), setup: money("Implantação"), monthly: money("Mensalidade") }),
+    { currency: trim(fd, "currency"), setup: trim(fd, "setupPrice") || "0", monthly: trim(fd, "monthlyPrice") || "0" },
+  );
+  return { currency: p.currency, setupPriceCents: Math.round(p.setup * 100), monthlyPriceCents: Math.round(p.monthly * 100) };
 }

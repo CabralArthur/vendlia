@@ -7,7 +7,7 @@ import { getOrgSettings } from "@/server/org";
 import { env } from "@/server/env";
 import { EvolutionClient } from "@/server/whatsapp/evolution";
 import { randomToken } from "@/lib/text";
-import { normalizePhone } from "@/lib/phone";
+import { parseOperatorWhatsapp } from "@/lib/agent-form";
 import { audit } from "@/server/events";
 
 /** Conexão do WhatsApp e número do operador; a tela fica em Agentes. */
@@ -83,9 +83,7 @@ export async function instanceAction(fd: FormData) {
 export async function saveOperatorWhatsapp(fd: FormData) {
   const s = await requireRole("owner", "admin");
   return act(BACK, async () => {
-    const raw = str(fd, "operatorWhatsapp");
-    const op = raw ? normalizePhone(raw, "BR") : null;
-    if (raw && !op) throw new Error("Número inválido. Use DDD e número, ou +código do país.");
+    const op = parseOperatorWhatsapp(str(fd, "operatorWhatsapp"));
     const cur = await getOrgSettings(s.orgId);
     await db.update(organizations).set({ settings: { ...cur, operatorWhatsapp: op ?? undefined } }).where(eq(organizations.id, s.orgId));
     await audit(s.orgId, s.userId, "settings.operator_whatsapp");

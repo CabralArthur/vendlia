@@ -4,10 +4,11 @@ import { z } from "zod";
 import { requireRole } from "@/server/auth";
 import { act, str } from "@/server/action";
 import { db, organizations } from "@/server/db";
-import { AGENTS, agentSettings, defaultAgentSettings, type AgentId, type AgentSettings } from "@/lib/agents";
+import { AGENTS, agentSettings, type AgentId, type AgentSettings } from "@/lib/agents";
+import { MARKETS, type MarketId } from "@/lib/markets";
 import { enqueueAgentRun } from "@/server/agents/schedule";
-import { upsertProduct } from "@/server/agents/status";
-import { parseAgentSettings, parseReais } from "@/lib/agent-form";
+import { savePrice } from "@/server/agents/status";
+import { parsePriceForm, withMarket } from "@/lib/agent-form";
 import { getOrgSettings } from "@/server/org";
 import { audit } from "@/server/events";
 
@@ -18,14 +19,13 @@ function check<T>(schema: z.ZodType<T>, v: unknown): T {
   return r.data;
 }
 
-export async function saveAgentSettings(fd: FormData) {
-  const s = await requireRole("owner", "admin");
-  return act("/agentes", async () => {
-    const next = parseAgentSettings(fd, defaultAgentSettings());
-    await db.update(organizations).set({ settings: sql`jsonb_set(${organizations.settings}, '{agents}', ${JSON.stringify(next)}::jsonb)` }).where(eq(organizations.id, s.orgId));
-    await audit(s.orgId, s.userId, "agents.settings");
-    return "Agentes atualizados.";
-  });
+async function readAgents(orgId: string) {
+  const [o] = await db.select({ settings: organizations.settings }).from(organizations).where(eq(organizations.id, orgId));
+  return agentSettings(o?.settings ?? {});
+}
+
+async function writeAgents(orgId: string, next: AgentSettings) {
+  await db.update(organizations).set({ settings: sql`jsonb_set(${organizations.settings}, '{agents}', ${JSON.stringify(next)}::jsonb)` }).where(eq(organizations.id, orgId));
 }
 
 /** Master switch and one agent's switch, without touching the other fields. */
@@ -34,13 +34,28 @@ export async function toggleAgent(fd: FormData) {
   return act("/agentes", async () => {
     const agent = check(z.enum(["master", "researcher", "filter", "outreach", "negotiator", "closer"]), str(fd, "agent"));
     const value = str(fd, "value") === "1";
-    const [o] = await db.select({ settings: organizations.settings }).from(organizations).where(eq(organizations.id, s.orgId));
-    const cur = agentSettings(o?.settings ?? {});
-    if (agent === "master") cur.enabled = value;
-    else cur[agent].on = value;
-    await db.update(organizations).set({ settings: sql`jsonb_set(${organizations.settings}, '{agents}', ${JSON.stringify(cur)}::jsonb)` }).where(eq(organizations.id, s.orgId));
+    const cur = await readAgents(s.orgId);
+    if (agent === "master") {
+      cur.enabled = value;
+      // Não há mais interruptor por agente: ligar tudo religa também quem ficou desligado numa versão antiga.
+      if (value) for (const a of Object.keys(AGENTS) as AgentId[]) cur[a].on = true;
+    } else cur[agent].on = value;
+    await writeAgents(s.orgId, cur);
     await audit(s.orgId, s.userId, "agents.toggle", agent, { value });
-    return agent === "master" ? (value ? "Agentes ligados." : "Agentes desligados.") : `${AGENTS[agent].label} ${value ? "ligado" : "desligado"}.`;
+    return agent === "master" ? (value ? "Agentes ligados." : "Agentes pausados.") : `${AGENTS[agent].label} ${value ? "ligado" : "desligado"}.`;
+  });
+}
+
+/** Liga ou desliga um país onde os agentes prospectam. */
+export async function setMarket(fd: FormData) {
+  const s = await requireRole("owner", "admin");
+  return act("/agentes", async () => {
+    const cur = await readAgents(s.orgId);
+    const markets = withMarket(cur.markets, fd);
+    const id = str(fd, "market") as MarketId;
+    await writeAgents(s.orgId, { ...cur, markets });
+    await audit(s.orgId, s.userId, "agents.market", id, { value: markets[id] });
+    return `${MARKETS[id].name} ${markets[id] ? "ligado" : "desligado"}.`;
   });
 }
 
@@ -49,33 +64,20 @@ export async function runAgentNow(fd: FormData) {
   return act("/agentes", async () => {
     const agent: AgentId = check(z.enum(["researcher", "filter", "outreach"]), str(fd, "agent"));
     const cfg = agentSettings(await getOrgSettings(s.orgId));
-    if (!cfg.enabled || !cfg[agent].on) throw new Error(`Ligue o agente ${AGENTS[agent].label} antes de rodar.`);
+    if (!cfg.enabled) throw new Error("Ligue os agentes antes de rodar.");
+    if (!cfg[agent].on) throw new Error(`Ligue o agente ${AGENTS[agent].label} antes de rodar.`);
     await enqueueAgentRun(s.orgId, agent, "manual");
     return `${AGENTS[agent].label} vai começar em instantes.`;
   });
 }
 
-const reais = (label: string) =>
-  z.preprocess(
-    (v) => (typeof v === "string" ? parseReais(v) : NaN),
-    z.number({ error: `${label}: informe um valor em reais.` }).min(0, `${label}: não pode ser negativo.`).max(1_000_000, `${label}: valor muito alto.`),
-  );
-
+/** Preço do site numa moeda (BRL, USD ou EUR). */
 export async function saveProduct(fd: FormData) {
   const s = await requireRole("owner", "admin");
   return act("/agentes", async () => {
-    const p = check(
-      z.object({
-        name: z.string().min(3, "Nome: mínimo 3 caracteres.").max(80, "Nome: máximo 80 caracteres."),
-        description: z.string().max(500, "Descrição: máximo 500 caracteres."),
-        setup: reais("Valor de implantação"),
-        monthly: reais("Mensalidade"),
-      }),
-      { name: str(fd, "name"), description: str(fd, "description"), setup: str(fd, "setupPrice") || "0", monthly: str(fd, "monthlyPrice") || "0" },
-    );
-    const features = str(fd, "features").split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 20);
-    await upsertProduct(s.orgId, { name: p.name, description: p.description, features, setupPriceCents: Math.round(p.setup * 100), monthlyPriceCents: Math.round(p.monthly * 100) });
-    await audit(s.orgId, s.userId, "product.save");
-    return "Preço do site salvo.";
+    const p = parsePriceForm(fd);
+    await savePrice(s.orgId, p);
+    await audit(s.orgId, s.userId, "product.save", p.currency);
+    return `Preço em ${p.currency} salvo.`;
   });
 }

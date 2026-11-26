@@ -1,6 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
+import { and, eq } from "drizzle-orm";
+import { db, organizations, products } from "@/server/db";
+import { defaultOrgSettings } from "@/server/org";
 import { defaultAgentSettings } from "@/lib/agents";
-import { parseAgentSettings, parseReais } from "@/lib/agent-form";
+import { MARKET_IDS } from "@/lib/markets";
+import { parseOperatorWhatsapp, parsePriceForm, parseReais, withMarket } from "@/lib/agent-form";
+import { savePrice, upsertProduct } from "@/server/agents/status";
+import { resetDb } from "./../helpers";
 
 const fd = (o: Record<string, string>) => {
   const f = new FormData();
@@ -15,25 +21,66 @@ describe("parseReais", () => {
   it.each(["", "abc"])("%j é NaN", (i) => expect(parseReais(i)).toBeNaN());
 });
 
-describe("parseAgentSettings", () => {
-  const d = defaultAgentSettings();
-  it("checkboxes ligam/desligam e vazio cai no padrão", () => {
-    const s = parseAgentSettings(fd({ enabled: "on", "filter.on": "on", minScore: "" }), d);
-    expect(s.enabled).toBe(true);
-    expect(s.filter.on).toBe(true);
-    expect(s.outreach.on).toBe(false);
-    expect(s.filter.minScore).toBe(d.filter.minScore);
+describe("withMarket", () => {
+  const d = defaultAgentSettings().markets;
+  it("liga MX", () => {
+    const off = { ...d, MX: false };
+    expect(withMarket(off, fd({ market: "MX", value: "1" })).MX).toBe(true);
   });
-  it("rejeita fora da faixa", () => {
-    expect(() => parseAgentSettings(fd({ maxDiscountPct: "31" }), d)).toThrow("Desconto máximo: máximo 30.");
-    expect(() => parseAgentSettings(fd({ contactsPerDay: "abc" }), d)).toThrow("informe um número");
+  it("desliga um país sem mexer nos outros", () => {
+    const next = withMarket(d, fd({ market: "US", value: "0" }));
+    expect(next.US).toBe(false);
+    expect(next.BR).toBe(true);
   });
-  it("cidade exige UF; cidade vazia dá região nula", () => {
-    expect(() => parseAgentSettings(fd({ city: "Recife" }), d)).toThrow("UF: informe 2 letras");
-    expect(parseAgentSettings(fd({ city: "Recife", state: "pe" }), d).researcher.region).toEqual({ city: "Recife", state: "PE" });
-    expect(parseAgentSettings(fd({ city: "", state: "PE" }), d).researcher.region).toBeNull();
+  it("não deixa desligar o último país", () => {
+    const onlyBr = Object.fromEntries(MARKET_IDS.map((id) => [id, id === "BR"])) as typeof d;
+    expect(() => withMarket(onlyBr, fd({ market: "BR", value: "0" }))).toThrow("Deixe pelo menos um país ligado.");
   });
-  it("desistir deve ser depois de recuperar", () => {
-    expect(() => parseAgentSettings(fd({ recoveryAfterDays: "5", giveUpAfterDays: "5" }), d)).toThrow("maior que");
+  it("rejeita país desconhecido", () => {
+    expect(() => withMarket(d, fd({ market: "XX", value: "1" }))).toThrow();
+  });
+});
+
+describe("parseOperatorWhatsapp", () => {
+  it("aceita número com + de outro país", () => expect(parseOperatorWhatsapp("+1 415 555 0123")).toBe("14155550123"));
+  it("número sem + é brasileiro", () => expect(parseOperatorWhatsapp("(81) 99999-8888")).toBe("5581999998888"));
+  it("vazio remove", () => expect(parseOperatorWhatsapp("")).toBeNull());
+  it("inválido dá erro", () => expect(() => parseOperatorWhatsapp("123")).toThrow("Número inválido"));
+});
+
+describe("parsePriceForm", () => {
+  it("lê moeda e valores em centavos", () => {
+    expect(parsePriceForm(fd({ currency: "USD", setupPrice: "299,00", monthlyPrice: "29" }))).toEqual({ currency: "USD", setupPriceCents: 29900, monthlyPriceCents: 2900 });
+  });
+  it("rejeita moeda desconhecida e valor inválido", () => {
+    expect(() => parsePriceForm(fd({ currency: "JPY", setupPrice: "1", monthlyPrice: "1" }))).toThrow();
+    expect(() => parsePriceForm(fd({ currency: "BRL", setupPrice: "abc", monthlyPrice: "1" }))).toThrow("Implantação");
+  });
+});
+
+describe("savePrice", () => {
+  let orgId: string;
+  beforeEach(async () => {
+    await resetDb();
+    const [o] = await db.insert(organizations).values({ name: "Preço", slug: "preco", settings: defaultOrgSettings() }).returning();
+    orgId = o!.id;
+  });
+
+  it("USD cria produto em dólar sem tocar no BRL", async () => {
+    await upsertProduct(orgId, { name: "Site BR", description: "desc", features: ["a"], setupPriceCents: 49700, monthlyPriceCents: 4900 });
+    await savePrice(orgId, parsePriceForm(fd({ currency: "USD", setupPrice: "299", monthlyPrice: "29" })));
+    const usd = await db.select().from(products).where(and(eq(products.orgId, orgId), eq(products.currency, "USD")));
+    expect(usd).toHaveLength(1);
+    expect(usd[0]).toMatchObject({ currency: "USD", setupPriceCents: 29900, monthlyPriceCents: 2900 });
+    const [brl] = await db.select().from(products).where(and(eq(products.orgId, orgId), eq(products.currency, "BRL")));
+    expect(brl).toMatchObject({ name: "Site BR", description: "desc", features: ["a"], setupPriceCents: 49700, monthlyPriceCents: 4900 });
+  });
+
+  it("editar o preço mantém nome, descrição e itens do produto", async () => {
+    await upsertProduct(orgId, { name: "Site BR", description: "desc", features: ["a"], setupPriceCents: 49700, monthlyPriceCents: 4900 });
+    await savePrice(orgId, { currency: "BRL", setupPriceCents: 60000, monthlyPriceCents: 5900 });
+    const all = await db.select().from(products).where(eq(products.orgId, orgId));
+    expect(all).toHaveLength(1);
+    expect(all[0]).toMatchObject({ name: "Site BR", description: "desc", features: ["a"], setupPriceCents: 60000, monthlyPriceCents: 5900 });
   });
 });

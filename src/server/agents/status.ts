@@ -99,3 +99,9 @@ export async function upsertProduct(
   if (cur) await db.update(products).set(row).where(and(eq(products.id, cur.id), eq(products.orgId, orgId)));
   else await db.insert(products).values({ orgId, ...row });
 }
+
+/** Muda só o preço do produto ativo da moeda; cria um ("Site profissional") quando não existe. */
+export async function savePrice(orgId: string, p: { currency: Currency; setupPriceCents: number; monthlyPriceCents: number }) {
+  const cur = await getActiveProduct(orgId, p.currency);
+  await upsertProduct(orgId, { name: cur?.name ?? "Site profissional", description: cur?.description ?? "", features: cur?.features ?? [], ...p });
+}
