@@ -35,7 +35,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </div>
       </header>
       <main className="mx-auto max-w-[1200px] px-4 py-8 sm:px-8 lg:py-10">{children}</main>
-      <Live refreshOn={["message", "conversation", "lead", "instance"]} />
+      <Live refreshOn={["agent", "message", "conversation", "lead", "instance"]} />
     </div>
   );
 }

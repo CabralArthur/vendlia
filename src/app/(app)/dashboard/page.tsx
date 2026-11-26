@@ -5,7 +5,6 @@ import { getOverview, type LiveSpeaker, type Overview } from "@/server/overview"
 import { getAgentFeed, getAgentStatuses } from "@/server/agents/status";
 import { AGENTS, type AgentId } from "@/lib/agents";
 import { AgentOffice } from "@/components/agent-office";
-import { Live } from "@/components/live";
 import { Flash } from "@/components/flash";
 import { Badge, Flag, Notice, PageHeader, Section, Stat, cx, timeAgo } from "@/components/ui";
 import { toggleAgent } from "../_actions/agents";
@@ -96,7 +95,6 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </Section>
       </div>
 
-      <Live refreshOn={["agent", "message", "conversation"]} />
     </>
   );
 }
