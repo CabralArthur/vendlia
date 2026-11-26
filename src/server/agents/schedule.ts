@@ -2,6 +2,7 @@ import { db, organizations } from "@/server/db";
 import { QUEUES, enqueue } from "@/server/queue";
 import { localDayKey } from "@/server/whatsapp/limits";
 import { agentSettings, type AgentId } from "@/lib/agents";
+import { runFilter } from "./filter";
 import { runResearcher } from "./researcher";
 import type { AgentCtx, AgentOutcome } from "./runtime";
 
@@ -17,6 +18,7 @@ type ScheduledAgent = keyof typeof AGENT_SCHEDULES;
 /** Filled in by each agent's module as it is implemented. */
 export const AGENT_RUNNERS: Partial<Record<ScheduledAgent, (ctx: AgentCtx) => Promise<AgentOutcome>>> = {
   researcher: (ctx) => runResearcher(ctx),
+  filter: (ctx) => runFilter(ctx),
 };
 
 export async function enqueueAgentRun(orgId: string, agent: AgentId, trigger: "schedule" | "manual", now = new Date()) {

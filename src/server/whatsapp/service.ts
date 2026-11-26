@@ -92,7 +92,7 @@ async function ensureConversation(orgId: string, instanceId: string, phoneE164: 
   return again!;
 }
 
-async function isSuppressed(orgId: string, phoneE164: string) {
+export async function isSuppressed(orgId: string, phoneE164: string) {
   const r = await db
     .select({ id: suppressionList.id })
     .from(suppressionList)
